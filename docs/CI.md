@@ -1,13 +1,181 @@
-# Magnum CI-1
+# Magnum CI and hosted verification
 
 The [QA coverage matrix](QA_COVERAGE.md) maps P0 journeys, independent persistence
 checks, supported versus draft-only functionality and outstanding browser gaps.
 QA-1 adds a separate nightly reliability workflow; required PR suites remain full
 and unfiltered. See that matrix for current counts and execution evidence.
 
-Status: workflow implemented and locally checked; **GitHub execution and merge
-protection are not yet verified**. No commit, push, remote test branch or ruleset
-mutation was performed. Do not treat local gate simulations as GitHub run evidence.
+QA-3 local verification checkpoint: browser E2E and direct API contracts have independent configs,
+fixtures, scripts and required jobs. Local API (12), anonymous browser (20), authenticated browser (42), backend
+precommit (582) and components (145) pass. CI-2 publishes the reviewed changes on
+a feature branch. Hosted acceptance is recorded by that PR’s checks and summaries;
+local passes never imply hosted green or enforced branch protection. The older
+hosted run below remains historical evidence of failure propagation.
+
+## QA-3 required suites and verification
+
+| Stable job ID | Check name | Command | Cases |
+|---|---|---|---:|
+| api | Tests / API | npm run test:api | 12 |
+| e2e | E2E / Anonymous | npm run test:e2e | 20 |
+| auth | E2E / Authenticated (real Keycloak) | npm run test:e2e:auth | 42 |
+
+`static_backend`, `static_frontend`, `backend` and `components` remain required.
+`Magnum / Required` now checks **seven** results, including `api`; each must be
+exactly success. Existing failure/cancel/skip/missing-result tests apply to every
+job. Both API and browser commands fail on zero discovery, failed or missing
+reports. CI retries remain zero; no tests became optional. API does not install
+Chromium or require Keycloak, and its automatic diagnostics do not instantiate a
+page. Each invocation starts its own managed Phoenix/Vite and owned fixtures;
+there is no API→E2E mutable-state prerequisite.
+
+`test:auth` remains compatible. `test:e2e:nightly` uses `scripts/ci/nightly.py` to
+run independently reported API, anonymous and authenticated suites in sequence;
+it tries all three and preserves any earlier failure. The nightly matrix performs
+two fresh-run repetitions on separate hosted VMs. `check-full.sh` explicitly runs
+both API and anonymous suites; it no longer relies on the old mixed project.
+
+Artifacts remain `ci-<job>-<attempt>`, with folders `api/`, `e2e/`, `auth/` (nightly:
+`nightly-api/`, `nightly-anonymous/`, `nightly-authenticated/`). Each has its own
+counts, duration and result JSON. Reporter entries now include an opaque test ID
+and sanitized failure source location, allowing the failing statement to be found
+without leaking assertion messages or provider data. Failed API tests retain
+method/path/status network JSON; failed browser tests additionally retain masked
+application-origin screenshots. No raw OIDC traces, cookies or tokens are uploaded.
+
+The exact old calendar failure was a strict-mode locator collision: “Calendar date”
+matched the date input and “Calendar dates” navigation. `{exact:true}` corrects the
+input locator. Focused real-Keycloak verification passed with all assertions and
+independent DB checks retained. No application or backend policy changed. See the
+[full classification and per-case inventory](E2E_ROUTE_INVENTORY.md).
+
+### Local QA-3 execution evidence
+
+| Suite | Result | Wrapper duration |
+|---|---|---:|
+| Direct API (browser binaries unavailable) | 12 passed, 0 failed/skipped | 13.7 s |
+| Anonymous browser | 20 passed, 0 failed/skipped | 16.6 s |
+| Authenticated real Keycloak | 42 passed, 0 failed/skipped; final DB verifier/cleanup passed | 113.6 s |
+| Backend precommit | 582 passed | ExUnit 14.0 s |
+| Component | 145 passed | Vitest 1.43 s |
+| CI guards / auth contract / port safety | 14 / 14 / 2 passed | focused checks |
+
+Both API and browser temporary failure canaries exited 1 with one reported failure.
+Both zero-discovery probes exited 1. Canary files were removed, then complete API
+and anonymous suites passed. Failure evidence remains in ignored local folders:
+`ci-artifacts/qa3-api-failure-probe/`, `qa3-anonymous-failure-probe/`,
+`qa3-api-zero-probe/`, `qa3-anonymous-zero-probe/`. Final pass reports are
+`qa3-api-final/`, `qa3-anonymous-final/`, `qa3-authenticated-final/`. Each browser
+entry includes the safe failure statement location and opaque ID; raw assertion
+messages/stacks are suppressed. Actual CI uploads use the job-folder names above.
+
+Read-only cleanup checks found zero owned fixtures in both test partitions and
+zero disposable acceptance realms. Ports 4002/5174 are released; development
+Phoenix/Vite retain their original PIDs. No new migration or dependency is required.
+Full nightly orchestration has unit failure-propagation coverage and separately
+verified constituent commands; hosted nightly repetitions have not been executed.
+
+The extra API job adds one small disposable VM/PostgreSQL service to PR checks.
+Hosted cold setup costs remain unmeasured for QA-3; the 13.7-second local API test
+command is not a hosted runtime estimate. Existing timeout budgets remain explicit.
+Nightly two-VM repetition is bounded at 45 minutes per VM.
+
+### Authorized CI-2 logical commits
+
+1. `refactor(test): separate API contracts from browser journeys` — API directory,
+   fixtures/config, extracted contracts, browser prerequisite cleanup, package
+   scripts, check-full integration and test-only backend fixture guards.
+2. `ci: require separate API and browser acceptance jobs` — workflows, aggregate
+   gate/guard tests, nightly runner and sanitized source-location diagnostics.
+3. `test(e2e): disambiguate the calendar date input` — the exact-name locator
+   correction in the booking-to-calendar spec. This file also contains extraction
+   edits for item 1; stage those hunks separately during the approved review.
+4. `docs: update split-suite coverage and CI verification` — inventory, coverage,
+   CI runbook and README. Preserve the pre-existing staged QA-2 documentation.
+
+CI-2 authorizes publishing these four logical commits on a feature branch and
+opening a PR against main. Inspect all seven prerequisite checks and the aggregate,
+then verify reports and cleanup. Do not merge as part of CI-2. The branch API reports
+`protected: false`, the ruleset list is empty, and detailed classic protection is
+inaccessible (403). An administrator must configure and verify an enforced
+`Magnum / Required` rule that blocks red PRs; a green workflow alone is not protection.
+
+## QA-2 hosted evidence and debugging (historical run)
+
+The [exact per-case route inventory](E2E_ROUTE_INVENTORY.md) records all 67 cases,
+UI versus HTTP versus independent DB assertions, and latest actual outcomes.
+[Run #1](https://github.com/Walter223/scheduler/actions/runs/47972211671), a push to
+main at commit `aa933747e2875cd08405a9bb935de9031d601295`, ran on GitHub-hosted Linux
+from 02:36:36 to 02:45:59 UTC on 2026-12-08 (about 9m23s wall time).
+
+- Static jobs, backend (581), components (145) and anonymous/API E2E (24) passed.
+- Real-Keycloak acceptance executed 43 tests: **42 passed, 1 failed, 0 skipped**.
+  `zzzzzzzzz-qa-booking.spec.ts:10` failed during the calendar portion after public
+  booking and real ordinary login. Its unrelated-Manager branch was not reached.
+  Reproduction is needed before identifying a root cause or making a correction.
+- `Magnum / Required` actually ran despite the failed prerequisite, recorded
+  `auth: failure` with the other five jobs successful, and exited 1. Thus **real
+  hosted failure propagation**, not just a local gate simulation, is proven.
+- All six jobs uploaded sanitized artifacts, including `ci-auth-1` on failure.
+  The failed-job ZIP was downloaded and inspected: browser/result JSON, masked
+  screenshot and sanitized network JSON are present. Current retention is 14 days.
+  Raw OIDC traces, credentials and assertion stacks are deliberately absent.
+- The failed auth suite prevented its final `auth_e2e.exs verify` from running.
+  Passed browser signup/HR cases do not prove that deferred DB oracle passed.
+  Separate per-test crew and completed-draft DB checks did pass.
+- QA-1 is correctly wired: the PR workflow executes unfiltered `npm run test:auth`
+  and `npm run test:e2e`; hosted artifacts confirm discovery/execution of the new
+  bridge and retained cases. No missing-fixture skip or grep subset was introduced.
+- No PR-event or scheduled run was returned for this commit. Nightly repeat
+  stability and green-restoration evidence are still outstanding.
+
+### Find and debug failures in GitHub
+
+1. Open [Actions](https://github.com/Walter223/scheduler/actions), choose **Magnum
+   CI**, then select the run matching the PR/commit SHA. A checkmark on a different
+   commit does not validate the current tree. Alternatively use the PR's **Checks**
+   tab → the failing check → **Details**.
+2. Read the run **Summary** and job graph. Open the first red prerequisite job;
+   `Magnum / Required` explains which mandatory jobs failed, were cancelled or
+   skipped but is not the underlying test failure. For run #1 open **Integration /
+   Real Keycloak and critical browser journeys**, step **Real OIDC, RBAC, signup,
+   Admin and onboarding**. Setup failures before that step mean tests did not run.
+3. Check the count/status summary. Zero tests or unexpected skips are failures.
+   Raw stdout/error stacks are suppressed by `scripts/ci/run.py`; a generic red
+   step is not enough to identify a product defect.
+4. On the run Summary, under **Artifacts**, download **ci-auth-1** (or the matching
+   `ci-<job>-<attempt>`). Inspect `auth/result.json` for totals/reason and
+   `auth/browser.json` for failed `spec.ts:line`. Other jobs use corresponding
+   folders (`e2e/`, `backend/`, etc.). Nightly uses `nightly-<repetition>-<attempt>`
+   and `nightly-auth/` / `nightly-booking/` folders.
+5. Open the masked `*-failure.png` and `*-network.json` beside those JSON reports.
+   Network entries contain method/path/status only; they cannot establish request
+   parameters or response bodies. No Playwright HTML report or Trace Viewer ZIP is
+   uploaded. Several parameterized tests share a source line and screenshot IDs
+   are opaque: use the spec/line and inventory; do not infer an exact failing
+   parameter from an ambiguous report. Run #1 has one uniquely located failure.
+6. Reproduce with the documented disposable runner, free ports 4002/5174 and
+   Docker available. For this new final bridge, the safe reproducible baseline is
+   the **full unfiltered** `cd frontend && npm run test:auth`; some fixtures depend
+   on earlier specs. Do not run against personal accounts, reuse dev servers or
+   paste cookies, callback queries, verification links or raw auth traces.
+7. After an approved repair/push, verify a **new green full run**, final DB checks
+   and cleanup. Rerunning only successful jobs or a focused spec is not full-suite
+   acceptance. This QA-2 audit did not trigger any run or repair the failing test.
+
+### Remaining hosted/merge acceptance
+
+Fix/reproduce the calendar bridge first; obtain all seven green jobs and the green
+aggregate on a PR targeting main. Verify failure→repair→green evidence and retained
+artifacts on that PR. Local guard tests cover cancelled/skipped/missing outcomes;
+the hosted run demonstrates an actual test failure making the aggregate red.
+
+Read-only ruleset inspection returned **[]**. Classic main branch protection
+returned **403, Resource not accessible by integration**: its state is unknown.
+An administrator must configure/verify **Magnum / Required** as an enforced status
+check and confirm a red PR cannot merge. A red check alone does not block merges.
+See the existing protection instructions below. No branch-protection mutation was
+attempted. Also observe a scheduled/manual nightly run and both fresh repetitions.
 
 ## Jobs and commands
 
@@ -21,16 +189,18 @@ or fork exclusions. Main pushes, merge-group events and manual dispatch also run
 | Static / Frontend | npm run lint; npm run build (includes application TypeScript) | independent; 25 min |
 | Tests / Backend | mix test (existing alias creates/migrates the test DB) | backend static; 25 min |
 | Tests / Components | npm run test:component (includes test TypeScript) | frontend static; 25 min |
-| Integration / Real Keycloak and critical browser journeys | npm run test:auth, full/unfiltered | both test jobs; 35 min |
-| E2E / Anonymous browser and API contracts | npm run test:e2e (includes E2E TypeScript) | both test jobs; 25 min |
-| Magnum / Required | scripts/ci/gate.py | always runs after all six mandatory jobs; 5 min |
+| E2E / Authenticated (real Keycloak) | npm run test:e2e:auth, full/unfiltered | both test jobs; 35 min |
+| E2E / Anonymous | npm run test:e2e (includes test TypeScript) | both test jobs; 25 min |
+| Tests / API | npm run test:api (includes test TypeScript) | both test jobs; 25 min |
+| Magnum / Required | scripts/ci/gate.py | always runs after all seven mandatory jobs; 5 min |
 
 The real-Keycloak job runs the full existing browser acceptance suite once,
 including signed OIDC, email verification, CSRF, sessions, RBAC/tenant isolation,
 new/existing Owner signup, business creation, Admin, HR, calendar and onboarding.
 It covers both auth integration and authenticated E2E requirements; running that
 same suite twice under separate labels would add cost without coverage. The other
-browser job independently covers anonymous booking and API contracts with two workers.
+browser job covers anonymous booking with two workers. Direct HTTP contracts run
+in the independent API job without a browser.
 Auth remains one worker because its existing workflows share owned fixture state.
 
 `mix precommit` was audited: it compiles, unlocks unused dependencies, formats
@@ -80,7 +250,7 @@ a hung group after a grace period. Job timeouts provide the outer bound.
 
 No continue-on-error, fail-open dependency condition or swallowed required failure.
 `if: always()` on the gate prevents failed prerequisites skipping the evaluator.
-All six results must be exactly success; failure, cancelled, skipped, timed_out,
+All seven results must be exactly success; failure, cancelled, skipped, timed_out,
 missing and unknown results fail. A cancelled workflow/check cannot satisfy the rule.
 
 `scripts/ci/run.py` propagates command failures and rejects zero test discovery,
@@ -108,7 +278,7 @@ uploaded. Backend/component raw logs are suppressed; safe failure file/line refe
 are retained when available. Reproduce locally for full diagnostics; do not paste
 secret-bearing output into issues. All live CI identities/data are disposable.
 
-## Local validation performed
+## Local validation performed (historical CI-1 checkpoint)
 
 - actionlint 1.7.7: workflow passed; composite/workflow YAML parsed. Action SHAs
   verified against official GitHub tag refs.
@@ -144,7 +314,7 @@ changing budgets or introducing caches.
 The owner's no-commit/no-push restriction prevents executing these steps now.
 
 1. Approve and publish the reviewed CI changes, open a PR to main, and verify all
-   six jobs plus `Magnum / Required` pass. Confirm nonzero counts and cleanup.
+   seven jobs plus `Magnum / Required` pass. Confirm nonzero counts and cleanup.
 2. In a separate temporary PR branch, add `frontend/e2e/ci-canary.spec.ts`:
 
    ```ts

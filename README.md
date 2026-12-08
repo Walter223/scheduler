@@ -212,7 +212,9 @@ cd ../frontend
 npm run test:component
 npm run lint
 npm run build
-npm run test:e2e          # Isolated anonymous browser/API regression
+npm run test:e2e          # Isolated anonymous browser E2E
+npm run test:api          # Independent direct HTTP contracts
+npm run test:e2e:nightly  # Separately reported API + anonymous + real-Keycloak runs
 npm run test:auth         # Separate real-Keycloak browser acceptance
 ```
 
