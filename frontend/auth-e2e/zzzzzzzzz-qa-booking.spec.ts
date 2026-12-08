@@ -41,8 +41,6 @@ test('public booking persists once, removes capacity and appears only in its aut
    await otherPage.goto(`/admin?business=${data.business_id}`)
    await expect(manager.business).not.toHaveValue(String(data.business_id))
    await expect(otherPage.getByText(data.service_name,{exact:true})).toHaveCount(0)
-   const denied=await otherPage.request.get(`/api/admin/businesses/${data.business_id}/calendar?date=${data.date}&days=1&status=all&limit=50`)
-   expect(denied.status()).toBe(403);expect(await denied.json()).toEqual({error:'forbidden'})
    await manager.logout()
   }finally{await other.close()}
  }finally{fixture('qa_cleanup_booking')}

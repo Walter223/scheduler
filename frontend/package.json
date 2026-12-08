@@ -11,7 +11,10 @@
     "test:component": "tsc -p tests/tsconfig.json && vitest run",
     "test:e2e": "tsc -p e2e/tsconfig.json && playwright test",
     "test:auth": "python3 ../scripts/bff_e2e.py",
-    "test:e2e:headed": "npm run test:e2e -- --headed"
+    "test:e2e:headed": "npm run test:e2e -- --headed",
+    "test:api": "tsc -p e2e/tsconfig.json && playwright test --config=playwright.api.config.ts",
+    "test:e2e:auth": "npm run test:auth --",
+    "test:e2e:nightly": "python3 ../scripts/ci/nightly.py"
   },
   "dependencies": {
     "react": "^19.2.8",

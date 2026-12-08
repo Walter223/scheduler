@@ -16,11 +16,7 @@ export default defineConfig({
     trace: process.env.CI ? 'off' : 'on-first-retry',
     screenshot: process.env.CI ? 'off' : 'only-on-failure',
   },
-  // Disjoint matching: every browser/API test runs exactly once, sharing two workers.
-  projects: [
-    { name: 'chromium', testIgnore: '**/*.api.spec.ts', use: { ...devices['Desktop Chrome'] } },
-    { name: 'api', testMatch: '**/*.api.spec.ts' },
-  ],
+  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: [
     {
       command: 'mix ecto.create --quiet && mix ecto.migrate --quiet && mix run --no-start scripts/e2e.exs server',

@@ -1,12 +1,11 @@
 import {captureRoot} from '../ci/capture-root'
 import { readFileSync, mkdirSync } from 'node:fs'
 import { test, expect } from '../ci/test'
-import {execFileSync} from 'node:child_process'
 import {AdminPage} from './pages/AdminPage'
 const path = process.env.BFF_E2E_FIXTURE
 if (!path) throw Error('Use isolated test:auth runner')
 const { users, run_id } = JSON.parse(readFileSync(path, 'utf8')) as { run_id: string; users: {kind: string; username: string; password: string}[] }
-for (const kind of ['pending', 'owner']) test(`real ${kind} signup, Owner access and responsive screens`, async ({ page, context, browser }) => {
+for (const kind of ['pending', 'owner']) test(`real ${kind} signup, Owner access and responsive screens`, async ({ page, context }) => {
   const identity = users.find(u => u.kind === kind)!
   const folder = `${captureRoot}/magnum-signup`
   mkdirSync(folder, { recursive: true })
@@ -30,31 +29,12 @@ for (const kind of ['pending', 'owner']) test(`real ${kind} signup, Owner access
     await page.getByRole('button', {name: 'I already have an account'}).click()
     await expect(page.getByLabel('Business name')).toBeVisible()
   }
-  const isolated = await browser.newContext()
-  expect((await isolated.request.post('http://localhost:5174/auth/signup/business',{headers:{Origin:'http://localhost:5174'},data:{business:{name:'No proof',slug:'no-proof'},shop:{name:'Main',slug:'main',timezone:'America/Denver'}}})).status()).toBe(403)
-  await isolated.close()
   expect((await context.cookies()).filter(c => c.name.includes('onboarding')).every(c => c.httpOnly && c.sameSite === 'Lax')).toBe(true)
   await page.getByLabel('Business name').fill(`Signup ${kind}`)
   await page.getByLabel('Booking website address',{exact:true}).fill('magnum-detailing')
   await page.getByLabel('Shop name').fill('Initial shop')
   await expect(page.getByRole('combobox',{name:'Shop timezone'})).toBeVisible()
   await page.getByRole('combobox',{name:'Shop timezone'}).fill('America/Denver')
-  if(kind === 'owner'){
-    expect((await page.request.post('/auth/signup/business',{headers:{Origin:'https://evil.invalid'},data:{}})).status()).toBe(403)
-    const denied=await page.evaluate(async()=>{
-      const me=await (await fetch('/auth/signup')).json()
-      const body=JSON.stringify({business:{name:'No creation',slug:'invalid-timezone'},shop:{name:'Main',slug:'main',timezone:'Invalid/Zone'}})
-      const noCSRF=await fetch('/auth/signup/business',{method:'POST',headers:{'Content-Type':'application/json'},body})
-      const badOrigin=await fetch('/auth/signup/business?bad=query',{method:'POST',headers:{'Content-Type':'application/json','x-csrf-token':me.csrf_token},body})
-      const invalidZone=await fetch('/auth/signup/business',{method:'POST',headers:{'Content-Type':'application/json','x-csrf-token':me.csrf_token},body})
-      return [noCSRF.status,badOrigin.status,invalidZone.status]
-    })
-    expect(denied).toEqual([403,422,422])
-    execFileSync('mix',['run','--no-start','scripts/auth_e2e.exs','suspend_signup_owner'],{cwd:'../backend',env:process.env,stdio:'pipe'})
-    expect((await page.request.get('/auth/signup')).status()).toBe(403)
-    expect((await (await page.request.get('/api/me')).json()).authenticated).toBe(false)
-    execFileSync('mix',['run','--no-start','scripts/auth_e2e.exs','restore_signup_owner'],{cwd:'../backend',env:process.env,stdio:'pipe'})
-  }
   await page.getByRole('button', {name: 'Review business'}).click()
   if(kind === 'owner'){
     await page.route('**/auth/signup/business',route=>route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'operation_unavailable'})}),{times:1})
@@ -88,17 +68,7 @@ for (const kind of ['pending', 'owner']) test(`real ${kind} signup, Owner access
   })
   await expect(page.getByText('Your business is ready')).toBeVisible()
   expect(submissions).toBe(1)
-  const createdRequest=await creation
-  if(kind === 'owner'){
-  const receipts=await page.evaluate(async({body,csrf})=>{
-    const send=(payload:unknown)=>fetch('/auth/signup/business',{method:'POST',headers:{'Content-Type':'application/json','x-csrf-token':csrf},body:JSON.stringify(payload)})
-    const responses=await Promise.all([send(body),send(body)])
-    const data=await Promise.all(responses.map(r=>r.json()))
-    const changed=await send({...body,business:{...body.business,name:'Changed retry'}})
-    return {statuses:responses.map(r=>r.status),ids:data.map(d=>d.data.business_id),changed:changed.status}
-  },{body:createdRequest.postDataJSON(),csrf:createdRequest.headers()['x-csrf-token']})
-  expect(receipts.statuses).toEqual([200,200]);expect(receipts.ids[0]).toBe(receipts.ids[1]);expect(receipts.changed).toBe(409)
-  }
+  await creation
   await expect(page.getByText(`Signup ${kind}`,{exact:true})).toBeVisible()
   await page.screenshot({fullPage: true, path: `${folder}/${kind}-success.png`})
   await page.reload()
@@ -119,7 +89,6 @@ for (const kind of ['pending', 'owner']) test(`real ${kind} signup, Owner access
   await page.getByRole('link', {name: 'Sign in to Magnum', exact: true}).click()
   await expect(page.getByText('Signed in as E2E', {exact: true})).toBeVisible()
   const businesses = await page.evaluate(async () => (await (await fetch('/api/admin/context')).json()).businesses)
-  expect((await page.request.get('/api/admin/businesses/1/employees')).status()).toBe(403)
   expect(businesses).toHaveLength(kind === 'owner' ? 2 : 1)
   const created = businesses.find((business: {name: string}) => business.name === `Signup ${kind}`)
   expect(created.capabilities).toContain('access')

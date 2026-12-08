@@ -45,6 +45,9 @@ test('real multi-business Owner resumes dedicated Setup, preserves selection and
   await expect(page).toHaveURL(`/setup/${first}`)
   await expect(page.getByRole('heading',{name:'Business Setup',exact:true})).toBeVisible()
   await expect(page.getByRole('navigation',{name:'Admin areas'})).toHaveCount(0)
+  const setup=page.getByRole('region',{name:'Business setup'})
+  await expect(setup.getByRole('status')).toHaveText(/Begin setup to save|Saved setup loaded/)
+  if(await setup.getByRole('button',{name:'Begin setup',exact:true}).isVisible()){await setup.getByRole('button',{name:'Begin setup',exact:true}).click();await expect(setup.getByRole('status')).toHaveText('Saved to this business.');await page.reload()}
   await expect(page.getByText('Saved setup loaded.')).toBeVisible()
   for(const width of [1440,1024,768,390,320]){
     await page.setViewportSize({width,height:1000})
