@@ -49,11 +49,9 @@ jobs:
           test ! -e infra/auth/.env
           python3 scripts/auth.py init
           printf '127.0.0.1 auth.magnum.test\n' | sudo tee -a /etc/hosts > /dev/null
-      - name: Complete real-Keycloak journeys
-        run: python3 scripts/ci/run.py --kind browser --cwd frontend --timeout 1200 nightly-auth -- npm run test:auth
-      - name: Anonymous booking and API contracts
-        if: ${{ !cancelled() }}
-        run: python3 scripts/ci/run.py --kind browser --cwd frontend --timeout 600 nightly-booking -- npm run test:e2e
+      - name: Independent API and browser suite repetitions
+        working-directory: frontend
+        run: npm run test:e2e:nightly
       - name: Summarize even when setup or tests fail
         if: always()
         env:
