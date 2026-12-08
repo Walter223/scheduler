@@ -1,5 +1,6 @@
+import {captureRoot} from '../ci/capture-root'
 import {readFileSync,mkdirSync} from 'node:fs'
-import {test,expect} from '@playwright/test'
+import {test,expect} from '../ci/test'
 import {AdminPage} from './pages/AdminPage'
 const {users}=JSON.parse(readFileSync(process.env.BFF_E2E_FIXTURE!,'utf8'))
 test('Owner branding presets save resume and remain unpublished',async({page})=>{
@@ -12,7 +13,7 @@ test('Owner branding presets save resume and remain unpublished',async({page})=>
  await setup.getByRole('combobox',{name:'Website style preset'}).selectOption('modern')
  await setup.getByRole('button',{name:'Save draft',exact:true}).click()
  await expect(setup.getByRole('status')).toContainText('not saved')
- const folder='/private/tmp/magnum-branding-onboarding';mkdirSync(folder,{recursive:true})
+ const folder=`${captureRoot}/magnum-branding-onboarding`;mkdirSync(folder,{recursive:true})
  await setup.screenshot({path:`${folder}/validation.png`})
  await setup.getByLabel('Public contact email',{exact:true}).fill('public@example.invalid')
  for(const preset of ['modern','premium','minimal']){

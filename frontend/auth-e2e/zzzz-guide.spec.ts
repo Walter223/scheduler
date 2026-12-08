@@ -1,5 +1,6 @@
+import {captureRoot} from '../ci/capture-root'
 import {readFileSync,mkdirSync} from 'node:fs'
-import {test,expect} from '@playwright/test'
+import {test,expect} from '../ci/test'
 import {AdminPage} from './pages/AdminPage'
 const {users}=JSON.parse(readFileSync(process.env.BFF_E2E_FIXTURE!,'utf8'))
 test('real Owner reviews and approves structured guided setup edits and resumes history',async({page})=>{
@@ -11,8 +12,8 @@ test('real Owner reviews and approves structured guided setup edits and resumes 
  await guide.getByRole('combobox',{name:'Setup topic'}).selectOption('branding')
  await guide.getByRole('button',{name:'Propose current editor changes'}).click()
  await expect(guide.getByRole('button',{name:'Approve proposed changes'})).toBeVisible()
- mkdirSync('/private/tmp/magnum-guided-onboarding',{recursive:true})
- for(const width of [1440,1024,768,390,320]){await page.setViewportSize({width,height:1000});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await guide.screenshot({path:`/private/tmp/magnum-guided-onboarding/proposal-${width}.png`})}
+ mkdirSync(`${captureRoot}/magnum-guided-onboarding`,{recursive:true})
+ for(const width of [1440,1024,768,390,320]){await page.setViewportSize({width,height:1000});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await guide.screenshot({path:`${captureRoot}/magnum-guided-onboarding/proposal-${width}.png`})}
  await guide.getByRole('button',{name:'Approve proposed changes'}).click()
  await expect(guide.getByText(/You: approve branding/)).toBeVisible()
  await page.reload();await setup.getByRole('button',{name:'Branding',exact:true}).click()

@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { fixtures } from './runner'
-import { test as base, expect } from '@playwright/test'
+import { test as base, expect } from '../ci/test'
 import type { Service } from '../src/types/booking'
 import { HomePage } from './pages/HomePage'
 import { ServicesPage } from './pages/ServicesPage'
@@ -9,6 +9,8 @@ import { ContactPage } from './pages/ContactPage'
 export const apiURL = 'http://127.0.0.1:4002'
 
 export type BookingData = {
+  run_id: string
+  slot_id: number
   service_id: number
   service_price_id: number
   service_name: string
@@ -50,7 +52,7 @@ export const test = base.extend<{
     // Only nine booking-dependent tests allocate: at most 27 attempts with CI retries.
     const slot = JSON.parse(await fixtures('allocate', runId)) as { slot_id: number; date: string; starts_at: string }
     try {
-      await run({ ...price, service_id: service.id, service_name: service.name,
+      await run({ ...price, run_id:runId, slot_id:slot.slot_id, service_id: service.id, service_name: service.name,
         date: slot.date, starts_at: slot.starts_at })
     } finally {
       // Stop late browser writes before deleting this attempt's owned bookings.

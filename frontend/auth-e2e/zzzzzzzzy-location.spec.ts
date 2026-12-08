@@ -1,7 +1,7 @@
 import {readFileSync,mkdirSync} from 'node:fs'
 import {join} from 'node:path'
 import {homedir} from 'node:os'
-import {test,expect} from '@playwright/test'
+import {test,expect} from '../ci/test'
 import {AdminPage} from './pages/AdminPage'
 const {users}=JSON.parse(readFileSync(process.env.BFF_E2E_FIXTURE!,'utf8'))
 test('first location saves physical, mobile and combined plans without duplicating a shop',async({page})=>{

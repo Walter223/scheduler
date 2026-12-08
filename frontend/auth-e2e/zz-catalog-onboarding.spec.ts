@@ -1,10 +1,11 @@
+import {captureRoot} from '../ci/capture-root'
 import { readFileSync, mkdirSync } from 'node:fs'
-import { test, expect } from '@playwright/test'
+import { test, expect } from '../ci/test'
 import { AdminPage } from './pages/AdminPage'
 const file = process.env.BFF_E2E_FIXTURE
 if (!file) throw Error('Use isolated runner')
 const {users} = JSON.parse(readFileSync(file, 'utf8')) as {users: {kind: string; username: string; password: string}[]}
-const folder = '/private/tmp/magnum-catalog-onboarding'
+const folder = `${captureRoot}/magnum-catalog-onboarding`
 
 test('real Owner saves and resumes custom category prices and shop overrides without publishing', async ({page}) => {
   const admin = new AdminPage(page)

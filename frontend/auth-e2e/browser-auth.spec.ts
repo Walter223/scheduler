@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
-import { test, expect } from '@playwright/test'
-import type { Page } from '@playwright/test'
+import { test, expect } from '../ci/test'
+import type { Page } from '../ci/test'
 
 type Fixture = { kind: string; username: string; password: string }
 const path = process.env.BFF_E2E_FIXTURE

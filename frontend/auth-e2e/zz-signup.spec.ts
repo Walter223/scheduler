@@ -1,5 +1,6 @@
+import {captureRoot} from '../ci/capture-root'
 import { readFileSync, mkdirSync } from 'node:fs'
-import { test, expect } from '@playwright/test'
+import { test, expect } from '../ci/test'
 import {execFileSync} from 'node:child_process'
 import {AdminPage} from './pages/AdminPage'
 const path = process.env.BFF_E2E_FIXTURE
@@ -7,7 +8,7 @@ if (!path) throw Error('Use isolated test:auth runner')
 const { users, run_id } = JSON.parse(readFileSync(path, 'utf8')) as { run_id: string; users: {kind: string; username: string; password: string}[] }
 for (const kind of ['pending', 'owner']) test(`real ${kind} signup, Owner access and responsive screens`, async ({ page, context, browser }) => {
   const identity = users.find(u => u.kind === kind)!
-  const folder = '/private/tmp/magnum-signup'
+  const folder = `${captureRoot}/magnum-signup`
   mkdirSync(folder, { recursive: true })
   if (kind === 'owner') { await new AdminPage(page).login(identity); await expect(page.getByText('Signed in as E2E',{exact:true})).toBeVisible() }
   await page.goto('/platform')

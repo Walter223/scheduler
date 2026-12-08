@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { test, expect } from '@playwright/test'
+import { test, expect } from '../ci/test'
 import { AdminPage } from './pages/AdminPage'
 const file = process.env.BFF_E2E_FIXTURE
 if (!file) throw Error('Use isolated test:auth runner')

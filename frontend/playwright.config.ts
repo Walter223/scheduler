@@ -8,13 +8,13 @@ export default defineConfig({
   globalSetup: './e2e/setup.ts',
   globalTeardown: './e2e/teardown.ts',
   forbidOnly: Boolean(process.env.CI),
-  retries: process.env.CI ? 2 : 1,
-  reporter: 'list',
+  retries: process.env.CI ? 0 : 1,
+  reporter: process.env.MAGNUM_CI_REPORT_DIR ? './ci/reporter.ts' : 'list',
   use: {
     baseURL: 'http://127.0.0.1:5174',
     timezoneId: 'America/Denver',
-    trace: 'on-first-retry',
-    screenshot: 'only-on-failure',
+    trace: process.env.CI ? 'off' : 'on-first-retry',
+    screenshot: process.env.CI ? 'off' : 'only-on-failure',
   },
   // Disjoint matching: every browser/API test runs exactly once, sharing two workers.
   projects: [

@@ -1,6 +1,7 @@
+import {captureRoot} from '../ci/capture-root'
 import { readFileSync, mkdirSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
-import { test, expect } from '@playwright/test'
+import { test, expect } from '../ci/test'
 import { AdminPage } from './pages/AdminPage'
 const fixturePath = process.env.BFF_E2E_FIXTURE
 if (!fixturePath) throw new Error('Use npm run test:auth for isolated fixtures')
@@ -235,9 +236,9 @@ for (const kind of ['owner', 'manager']) {
     let dialog = page.locator('dialog.employee-hr-dialog')
     await expect(dialog.getByText(/Unassign future jobs and cancel future shifts/)).toBeVisible()
     await expect(dialog.getByText(/Retain complete employment/)).toBeVisible()
-    mkdirSync('/private/tmp/magnum-hr-ux', {recursive:true})
+    mkdirSync(`${captureRoot}/magnum-hr-ux`, {recursive:true})
     await page.setViewportSize({width:390,height:844})
-    await page.screenshot({path:`/private/tmp/magnum-hr-ux/termination-${kind}-390.png`, animations:'disabled'})
+    await page.screenshot({path:`${captureRoot}/magnum-hr-ux/termination-${kind}-390.png`, animations:'disabled'})
     await dialog.getByRole('checkbox', { name: /I confirm employment termination/ }).check()
     await page.setViewportSize({ width: 390, height: 844 })
     await dialog.getByRole('button', { name: 'Save changes' }).focus()
@@ -252,7 +253,7 @@ for (const kind of ['owner', 'manager']) {
     await profile.getByRole('button', {name:'Rehire employee', exact:true}).click()
     dialog = page.locator('dialog.employee-hr-dialog')
     await expect(dialog.getByText(/It restores no business memberships/)).toBeVisible()
-    await page.screenshot({path:`/private/tmp/magnum-hr-ux/rehire-${kind}-390.png`, animations:'disabled'})
+    await page.screenshot({path:`${captureRoot}/magnum-hr-ux/rehire-${kind}-390.png`, animations:'disabled'})
     const start = dialog.getByLabel('Rehire start date')
     const minimum = (await start.getAttribute('min'))!
     const previous = new Date(`${minimum}T00:00:00Z`)
@@ -374,6 +375,7 @@ for (const kind of ['owner', 'shop_manager']) {
     await expect(crew.getByRole('button', { name: 'Clear Lead Detailer' })).toBeDisabled()
     await crew.getByRole('button', { name: 'Make Fixture Detailer lead', exact: true }).click()
     await expect(crew.getByText('Fixture Detailer · Lead', { exact: true })).toBeVisible()
+    mutate(`qa_verify_crew_${kind}`)
     await admin.logout()
     await expect(admin.crew).toHaveCount(0)
   })
@@ -384,7 +386,7 @@ test('Admin visual foundation is compact and accessible at desktop, tablet and m
   const admin = new AdminPage(page)
   await admin.login(users.find(u => u.kind === 'owner')!)
   await expect(admin.dashboard.getByText('Appointments today', {exact:true})).toBeVisible()
-  const directory = '/private/tmp/magnum-admin-ux'
+  const directory = `${captureRoot}/magnum-admin-ux`
   mkdirSync(directory, { recursive: true })
   async function checkWidth(width: number, name: string) {
     await page.setViewportSize({ width, height: 1000 })

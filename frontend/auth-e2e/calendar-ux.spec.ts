@@ -1,6 +1,7 @@
+import {captureRoot} from '../ci/capture-root'
 import { readFileSync, mkdirSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
-import { test, expect } from '@playwright/test'
+import { test, expect } from '../ci/test'
 import { AdminPage } from './pages/AdminPage'
 const fixture=process.env.BFF_E2E_FIXTURE
 if(!fixture) throw Error('Use isolated test:auth runner')
@@ -17,14 +18,14 @@ test(`real ${kind} calendar agenda, crew detail and responsive visual acceptance
   const calendar=admin.calendar
   const appointment=calendar.getByRole('button',{name:'View Acceptance service · 9:00 AM · Acceptance a shop 1',exact:true})
   await expect(appointment).toBeVisible()
-  mkdirSync('/private/tmp/magnum-calendar-ux',{recursive:true})
+  mkdirSync(`${captureRoot}/magnum-calendar-ux`,{recursive:true})
   async function capture(name:string,width:number) {
     await page.setViewportSize({width,height:1000})
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
     const clipped=await calendar.locator('button:visible, input:visible, select:visible').evaluateAll(nodes=>nodes.some(n=>{const r=n.getBoundingClientRect();return r.left<0 || r.right>innerWidth+1}))
     expect(clipped).toBe(false)
     expect(await calendar.locator('.calendar-summary').evaluateAll(nodes=>nodes.every(n=>n.getBoundingClientRect().width>=110))).toBe(true)
-    await page.screenshot({path:`/private/tmp/magnum-calendar-ux/${kind === 'owner' ? '' : 'shop-manager-'}${name}-${width}.png`,fullPage:true,animations:'disabled'})
+    await page.screenshot({path:`${captureRoot}/magnum-calendar-ux/${kind === 'owner' ? '' : 'shop-manager-'}${name}-${width}.png`,fullPage:true,animations:'disabled'})
   }
   for(const view of ['list','day','week']) {
     await calendar.getByLabel('Calendar view').selectOption(view)

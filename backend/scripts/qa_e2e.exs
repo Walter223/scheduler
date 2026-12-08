@@ -1,0 +1,306 @@
+# Test-only persistence oracles and positively owned public-booking fixtures.
+# Loaded by the already guarded auth_e2e runner; never by the application.
+defmodule SchedulerApi.QAE2E do
+  import Ecto.Query
+  alias SchedulerApi.{Repo, Organizations}
+  alias SchedulerApi.Organizations.{Business, BusinessMembership, RoleAssignment}
+  alias SchedulerApi.Catalog.{Service, ServicePrice, VehicleSize}
+  alias SchedulerApi.Appointments.{Appointment, JobAssignment, JobAssignmentAuditEvent}
+
+  def guard!(fixture) do
+    unless Mix.env() == :test and Repo.config()[:database] == "scheduler_api_test_auth_e2e" and
+             Regex.match?(~r/^magnum-bff-e2e-[0-9a-f]{32}$/, fixture["run_id"] || "") and
+             fixture["issuer"] == "http://auth.magnum.test:8080/realms/" <> fixture["run_id"],
+           do: raise("QA fixtures require an owned auth test run/database")
+  end
+
+  defp user!(fixture, kind) do
+    identity = Enum.find(fixture["users"], &(&1["kind"] == kind))
+
+    Repo.get_by!(SchedulerApi.Accounts.User,
+      keycloak_issuer: fixture["issuer"],
+      keycloak_subject: identity["subject"]
+    )
+  end
+
+  defp assert!(value, message), do: if(!value, do: raise("QA persistence assertion: " <> message))
+  defp marker(f), do: "QA-1 public booking " <> f["run_id"]
+  defp path, do: System.fetch_env!("BFF_E2E_FIXTURE") <> ".qa-booking"
+
+  def prepare_booking(f) do
+    guard!(f)
+    assert!(!File.exists?(path()), "booking lease already exists")
+    user = user!(f, "golden_owner")
+    shop = Organizations.default_shop!()
+    assert!(user.status == :active and user.email_verified, "fixture Owner eligibility")
+
+    assert!(
+      !Repo.exists?(
+        from m in BusinessMembership,
+          where: m.user_id == ^user.id and m.business_id == ^shop.business_id
+      ),
+      "existing public membership must not be overwritten"
+    )
+
+    {:ok, data} =
+      Repo.transaction(fn ->
+        member =
+          Repo.insert!(%BusinessMembership{user_id: user.id, business_id: shop.business_id})
+
+        Repo.insert!(%RoleAssignment{
+          membership_id: member.id,
+          business_id: shop.business_id,
+          role: :business_owner
+        })
+
+        service =
+          Repo.insert!(%Service{
+            business_id: shop.business_id,
+            name: marker(f),
+            description: marker(f)
+          })
+
+        size =
+          Repo.insert!(%VehicleSize{
+            business_id: shop.business_id,
+            name: marker(f),
+            sort_order: 100
+          })
+
+        price =
+          Repo.insert!(%ServicePrice{
+            business_id: shop.business_id,
+            shop_id: shop.id,
+            service_id: service.id,
+            vehicle_size_id: size.id,
+            price_cents: 5000,
+            duration_minutes: 60
+          })
+
+        %{rows: [[date]]} =
+          Repo.query!("SELECT (CURRENT_TIMESTAMP AT TIME ZONE 'America/Denver')::date + 14", [],
+            log: false
+          )
+
+        %{
+          "business_id" => shop.business_id,
+          "shop_id" => shop.id,
+          "shop_name" => shop.name,
+          "service_id" => service.id,
+          "service_name" => service.name,
+          "vehicle_size_id" => size.id,
+          "vehicle_size" => size.name,
+          "price_id" => price.id,
+          "date" => Date.to_iso8601(date)
+        }
+      end)
+
+    # IDs only; no session/proof/identity credentials. The enclosing directory is private.
+    File.write!(path(), Jason.encode!(data))
+    File.chmod!(path(), 0o600)
+  end
+
+  def verify_booking(f) do
+    guard!(f)
+    data = path() |> File.read!() |> Jason.decode!()
+    service = Repo.get!(Service, data["service_id"])
+    assert!(service.description == marker(f), "unowned service")
+    bookings = Repo.all(from a in Appointment, where: a.service_price_id == ^data["price_id"])
+    assert!(length(bookings) == 1, "expected exactly one public booking")
+    [a] = bookings
+
+    {start, _} =
+      SchedulerApi.Appointments.Availability.business_hours(Date.from_iso8601!(data["date"]))
+
+    assert!(
+      a.business_id == data["business_id"] and a.shop_id == data["shop_id"] and
+        a.starts_at == start,
+      "booking scope/time"
+    )
+
+    assert!(
+      a.status == :pending and a.price_cents == 5000 and a.duration_minutes == 60,
+      "server snapshots"
+    )
+
+    assert!(
+      a.customer_first_name == "QA" and a.customer_last_name == "Booking" and
+        a.vehicle_make == "QA" and a.vehicle_model == "Preview",
+      "persisted customer/vehicle"
+    )
+
+    assert!(
+      Repo.aggregate(from(j in JobAssignment, where: j.appointment_id == ^a.id), :count) == 0,
+      "public booking must not invent staffing"
+    )
+  end
+
+  def cleanup_booking(f) do
+    guard!(f)
+    service = Repo.get_by(Service, description: marker(f))
+
+    if service do
+      user = user!(f, "golden_owner")
+      shop = Organizations.default_shop!()
+
+      assert!(
+        service.business_id == shop.business_id and service.name == marker(f),
+        "unowned cleanup service"
+      )
+
+      prices = Repo.all(from p in ServicePrice, where: p.service_id == ^service.id)
+      assert!(length(prices) == 1 and hd(prices).shop_id == shop.id, "foreign catalog references")
+      price = hd(prices)
+      size = Repo.get!(VehicleSize, price.vehicle_size_id)
+
+      assert!(
+        size.name == marker(f) and size.business_id == shop.business_id,
+        "unowned vehicle size"
+      )
+
+      assert!(
+        !Repo.exists?(
+          from p in ServicePrice, where: p.vehicle_size_id == ^size.id and p.id != ^price.id
+        ),
+        "foreign size reference"
+      )
+
+      member = Repo.get_by!(BusinessMembership, user_id: user.id, business_id: shop.business_id)
+      grants = Repo.all(from r in RoleAssignment, where: r.membership_id == ^member.id)
+
+      assert!(
+        length(grants) == 1 and hd(grants).role == :business_owner and is_nil(hd(grants).shop_id),
+        "unexpected fixture access"
+      )
+
+      Repo.transaction(fn ->
+        Repo.delete_all(from a in Appointment, where: a.service_price_id == ^price.id)
+        Repo.delete!(price)
+        Repo.delete!(service)
+        Repo.delete!(size)
+        Repo.delete!(hd(grants))
+        Repo.delete!(member)
+      end)
+      |> case do
+        {:ok, _} -> :ok
+        _ -> raise "QA booking cleanup transaction failed"
+      end
+    end
+
+    if File.exists?(path()), do: File.rm!(path())
+  end
+
+  def verify_crew(f, kind) do
+    guard!(f)
+    business = Repo.get_by!(Business, slug: f["run_id"] <> "-a")
+
+    appointment =
+      Repo.one!(
+        from a in Appointment, where: a.business_id == ^business.id and a.status == :pending
+      )
+
+    jobs =
+      Repo.all(
+        from j in JobAssignment,
+          where: j.appointment_id == ^appointment.id and j.status == :active
+      )
+
+    assert!(length(jobs) == 1 and hd(jobs).is_lead, "one remaining explicit lead")
+    job = hd(jobs)
+    employee = Repo.get!(SchedulerApi.Employment.EmploymentRecord, job.employment_id)
+    shift = Repo.get!(SchedulerApi.Employment.WorkShift, job.work_shift_id)
+
+    assert!(
+      employee.first_name == "Fixture" and employee.last_name == "Detailer",
+      "wrong remaining employee"
+    )
+
+    assert!(
+      shift.status == :active and shift.business_id == job.business_id and
+        shift.shop_id == job.shop_id and DateTime.compare(shift.starts_at, job.starts_at) != :gt and
+        DateTime.compare(shift.ends_at, job.ends_at) != :lt,
+      "individual covering shift"
+    )
+
+    actor = user!(f, kind)
+
+    actions =
+      Repo.all(
+        from e in JobAssignmentAuditEvent,
+          where:
+            e.appointment_id == ^appointment.id and e.actor_user_id == ^actor.id and
+              e.outcome == :applied,
+          select: e.action
+      )
+
+    assert!(
+      Enum.all?([:add_member, :remove_member, :designate_lead, :clear_lead], &(&1 in actions)),
+      "durable crew mutation audits"
+    )
+
+    assert!(
+      Repo.exists?(
+        from j in JobAssignment,
+          where: j.appointment_id == ^appointment.id and j.status == :unassigned
+      ),
+      "removed-member history"
+    )
+  end
+
+  def onboarding_snapshot(f) do
+    guard!(f)
+    business = Repo.get_by!(Business, slug: f["run_id"] <> "-b")
+
+    for table <-
+          ~w(businesses shops services service_prices business_memberships role_assignments employments work_shifts appointments) do
+      column = if table == "businesses", do: "id", else: "business_id"
+
+      %{rows: rows} =
+        Repo.query!(
+          "SELECT to_jsonb(t) FROM " <> table <> " t WHERE " <> column <> "=$1 ORDER BY id",
+          [business.id],
+          log: false
+        )
+
+      {table, rows}
+    end
+  end
+
+  def verify_onboarding(f, baseline) do
+    guard!(f)
+
+    assert!(
+      File.read!(baseline) == :erlang.term_to_binary(onboarding_snapshot(f)),
+      "draft edits altered live business data"
+    )
+
+    business = Repo.get_by!(Business, slug: f["run_id"] <> "-b")
+    draft = Repo.get_by!(SchedulerApi.BusinessOnboarding.Draft, business_id: business.id)
+    assert!(draft.state == "completed" and draft.revision == 7, "completed saved draft/revisions")
+
+    events =
+      Repo.all(
+        from e in "business_onboarding_events",
+          where: e.draft_id == ^draft.id,
+          select: %{revision: e.revision, to_state: e.to_state, actor: e.actor_user_id}
+      )
+
+    assert!(
+      Enum.sort(Enum.map(events, & &1.revision)) == Enum.to_list(0..7),
+      "one audit per persisted revision"
+    )
+
+    assert!(
+      Enum.all?(events, &(&1.actor == user!(f, "multi_owner").id)),
+      "approval actor identity"
+    )
+
+    assert!(
+      draft.proposal["employees"] == [] and length(draft.proposal["locations"]) == 1 and
+        length(draft.proposal["services"]) == 1,
+      "saved skip and proposals"
+    )
+
+    File.rm!(baseline)
+  end
+end

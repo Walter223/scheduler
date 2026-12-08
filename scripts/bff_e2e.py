@@ -36,7 +36,7 @@ def run():
     for name in args.spec:
         auth.require(Path(name).name == name and name.endswith('.spec.ts') and (auth.ROOT/'frontend/auth-e2e'/name).is_file(), 'Invalid focused auth spec')
     check_ports()  # Refuse before Docker, Keycloak or database operations.
-    auth.check_reset_ownership()  # Inspection only; never calls reset/down.
+    auth.check_test_runtime()  # Inspection only; never calls reset/down.
     auth.check_source()
     auth.check_compose()
     auth.compose("up", "-d", "--wait", "--wait-timeout", "240")

@@ -1,10 +1,13 @@
+import {execFileSync} from 'node:child_process'
 import {readFileSync,mkdirSync} from 'node:fs'
 import {join} from 'node:path'
 import {homedir} from 'node:os'
-import {test,expect} from '@playwright/test'
+import {test,expect} from '../ci/test'
 import {AdminPage} from './pages/AdminPage'
 const {users}=JSON.parse(readFileSync(process.env.BFF_E2E_FIXTURE!,'utf8'))
 test('persisted wizard progresses, skips empty team, resumes and finishes an unpublished review',async({page})=>{
+ const verify=(action:string)=>execFileSync('mix',['run','--no-start','scripts/auth_e2e.exs',action],{cwd:'../backend',env:process.env,stdio:'pipe',timeout:120000})
+ verify('qa_snapshot_onboarding')
  const admin=new AdminPage(page)
  await admin.login(users.find((u:{kind:string})=>u.kind==='multi_owner'))
  await expect(page.getByRole('link',{name:'Resume Setup',exact:true})).toBeVisible()
@@ -58,5 +61,6 @@ test('persisted wizard progresses, skips empty team, resumes and finishes an unp
  await capture('completed-unpublished',100)
  await page.reload();await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuenow','100')
  await expect(page.getByText('Setup review is saved. Your website is not published.')).toBeVisible()
+ verify('qa_verify_onboarding')
  await admin.logout()
 })

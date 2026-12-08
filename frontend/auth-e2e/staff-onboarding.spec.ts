@@ -1,5 +1,6 @@
+import {captureRoot} from '../ci/capture-root'
 import {readFileSync,mkdirSync} from 'node:fs'
-import {test,expect} from '@playwright/test'
+import {test,expect} from '../ci/test'
 import {AdminPage} from './pages/AdminPage'
 const file=process.env.BFF_E2E_FIXTURE
 if(!file)throw Error('Use isolated runner')
@@ -33,12 +34,12 @@ test('real Owner proposes multi-shop management without granting access, validat
   await duplicate.getByRole('combobox',{name:'Employment classification'}).selectOption('detailer')
   await setup.getByRole('button',{name:'Save draft',exact:true}).click()
   await expect(setup.getByRole('status')).toContainText('not saved')
-  mkdirSync('/private/tmp/magnum-staff-onboarding',{recursive:true})
-  await setup.screenshot({path:'/private/tmp/magnum-staff-onboarding/validation.png'})
+  mkdirSync(`${captureRoot}/magnum-staff-onboarding`,{recursive:true})
+  await setup.screenshot({path:`${captureRoot}/magnum-staff-onboarding/validation.png`})
   await duplicate.getByRole('button',{name:'Remove proposed employee Other fictional staff'}).click()
   await setup.getByRole('button',{name:'Save draft',exact:true}).click()
   await expect(setup.getByRole('status')).toHaveText('Saved to this business.')
-  for(const width of [1440,1024,768,390,320]){await page.setViewportSize({width,height:1000});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await setup.screenshot({path:`/private/tmp/magnum-staff-onboarding/staff-${width}.png`})}
+  for(const width of [1440,1024,768,390,320]){await page.setViewportSize({width,height:1000});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await setup.screenshot({path:`${captureRoot}/magnum-staff-onboarding/staff-${width}.png`})}
   await page.reload();await setup.getByRole('button',{name:'Staff',exact:true}).click()
   await expect(person.getByLabel('Work email')).toHaveValue('manager@example.invalid')
   const refresh=page.waitForResponse(response=>response.url().endsWith('/api/admin/context'))
@@ -46,8 +47,8 @@ test('real Owner proposes multi-shop management without granting access, validat
   await refresh
   await expect(person.getByLabel('Full name',{exact:true})).toHaveValue('Fictional Manager')
   await setup.getByRole('button',{name:'Review',exact:true}).click()
-  await setup.screenshot({path:'/private/tmp/magnum-staff-onboarding/review-320.png'})
+  await setup.screenshot({path:`${captureRoot}/magnum-staff-onboarding/review-320.png`})
   await page.setViewportSize({width:1440,height:1000})
-  await setup.screenshot({path:'/private/tmp/magnum-staff-onboarding/review-1440.png'})
+  await setup.screenshot({path:`${captureRoot}/magnum-staff-onboarding/review-1440.png`})
   await admin.logout()
 })

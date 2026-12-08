@@ -10,3 +10,6 @@ __pycache__/
 
 # Private local database backups and preservation manifests.
 /.local/
+
+# Sanitized CI reports (raw runner/test artifacts are never uploaded).
+/ci-artifacts/

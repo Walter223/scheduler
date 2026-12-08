@@ -1,5 +1,6 @@
+import {captureRoot} from '../ci/capture-root'
 import { readFileSync, mkdirSync } from 'node:fs'
-import { test, expect } from '@playwright/test'
+import { test, expect } from '../ci/test'
 import { AdminPage } from './pages/AdminPage'
 const path = process.env.BFF_E2E_FIXTURE
 if (!path) throw Error('Use the isolated test:auth runner')
@@ -10,12 +11,12 @@ test('real Owner HR table, responsive drawer, nested modal focus and retained hi
   await admin.openEmployees()
   const table=admin.employees.getByRole('table',{name:'Employees',exact:true})
   await expect(table.getByRole('heading',{name:'Returning Fixture',exact:true})).toBeVisible()
-  mkdirSync('/private/tmp/magnum-hr-ux',{recursive:true})
+  mkdirSync(`${captureRoot}/magnum-hr-ux`,{recursive:true})
   async function capture(name:string,width:number) {
     await page.setViewportSize({width,height:900})
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
     for (const dialog of await page.locator('dialog[open]').all()) expect(await dialog.evaluate(n=>n.scrollWidth<=n.clientWidth)).toBe(true)
-    await page.screenshot({path:`/private/tmp/magnum-hr-ux/${name}-${width}.png`,fullPage:false,animations:'disabled'})
+    await page.screenshot({path:`${captureRoot}/magnum-hr-ux/${name}-${width}.png`,fullPage:false,animations:'disabled'})
   }
   for (const width of [1440,768,390,320]) {
     await capture('directory',width)

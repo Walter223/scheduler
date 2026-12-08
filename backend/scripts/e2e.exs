@@ -148,6 +148,24 @@ defmodule SchedulerApi.E2EFixtures do
     )
   end
 
+  def verify_booking(run_id, index, appointment_id) do
+    info = sequence_info!(run_id)
+    data = slot(run_id, index, info)
+    shop = Organizations.default_shop!()
+    appointment = Repo.get!(Appointment, appointment_id)
+    price = Repo.get!(ServicePrice, appointment.service_price_id)
+    service = Repo.get!(Service, price.service_id)
+    unless String.starts_with?(service.description, @marker <> run_id <> ": ") and
+      price.shop_id == shop.id and appointment.shop_id == shop.id and
+      appointment.business_id == shop.business_id and
+      DateTime.to_iso8601(appointment.starts_at) == data.starts_at and
+      appointment.price_cents == price.price_cents and appointment.duration_minutes == price.duration_minutes and
+      appointment.status == :pending and appointment.customer_first_name == "Alex" and
+      appointment.customer_last_name == "Driver" and appointment.customer_email == "alex@example.com",
+      do: raise("Persisted booking does not match the owned UI journey")
+    IO.puts("MAGNUM_E2E_JSON:" <> Jason.encode!(%{verified: true}))
+  end
+
   defp slot(_run_id, index, info) when index in 1..36 do
     offset = index - 1
     date = Date.from_iso8601!(info["base"]) |> Date.add(div(offset, 6) * 14 + rem(offset, 6))
@@ -197,6 +215,9 @@ case {command, args} do
 
   {"allocate", [run_id]} ->
     IO.puts("MAGNUM_E2E_JSON:" <> Jason.encode!(SchedulerApi.E2EFixtures.allocate(run_id)))
+
+  {"verify-booking", [run_id, index, appointment_id]} ->
+    SchedulerApi.E2EFixtures.verify_booking(run_id, String.to_integer(index), String.to_integer(appointment_id))
 
   {"cleanup-slot", [run_id, index]} ->
     SchedulerApi.E2EFixtures.cleanup_slot(run_id, String.to_integer(index))

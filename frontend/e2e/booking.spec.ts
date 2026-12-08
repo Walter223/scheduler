@@ -1,3 +1,4 @@
+import {fixtures} from './runner'
 import { test, expect, apiURL } from './fixtures'
 import { customer, gate, followingWeek } from './booking-helpers'
 
@@ -57,6 +58,7 @@ for (const offering of [
       expect(payload.customer_first_name).toBe(customer['First Name'])
       expect(payload.customer_last_name).toBe(customer['Last Name'])
       expect(payload).not.toHaveProperty('customer_name')
+      expect(JSON.parse(await fixtures('verify-booking',booking.run_id,String(booking.slot_id),String(appointment.id)))).toEqual({verified:true})
       await contactPage.bookAnotherButton.click()
       await expect(page).toHaveURL(/\/services$/)
       await expect(servicesPage.heading).toBeVisible()

@@ -1,5 +1,6 @@
+import {captureRoot} from '../ci/capture-root'
 import { readFileSync, mkdirSync } from 'node:fs'
-import { test, expect } from '@playwright/test'
+import { test, expect } from '../ci/test'
 import { AdminPage } from './pages/AdminPage'
 const file=process.env.BFF_E2E_FIXTURE
 if(!file)throw Error('Use isolated runner')
@@ -10,8 +11,8 @@ test('real Owner edits, resumes and reviews multi-location proposals with confli
   await page.getByRole('link',{name:'Resume Setup',exact:true}).click()
   const setup=page.getByRole('region',{name:'Business setup'})
   await expect(setup.getByText('Saved setup loaded.')).toBeVisible()
-  mkdirSync('/private/tmp/magnum-setup',{recursive:true})
-  await setup.screenshot({path:'/private/tmp/magnum-setup/overview.png'})
+  mkdirSync(`${captureRoot}/magnum-setup`,{recursive:true})
+  await setup.screenshot({path:`${captureRoot}/magnum-setup/overview.png`})
   await setup.getByRole('button',{name:'Business',exact:true}).click()
   await setup.getByRole('button',{name:'Locations',exact:true}).click()
   const first=setup.getByRole('group',{name:'Location 1',exact:true})
@@ -19,7 +20,7 @@ test('real Owner edits, resumes and reviews multi-location proposals with confli
   await first.getByRole('combobox',{name:'Location timezone'}).fill('Invalid/Zone')
   await setup.getByRole('button',{name:'Save draft',exact:true}).click()
   await expect(setup.getByRole('status')).toContainText('not saved')
-  await setup.screenshot({path:'/private/tmp/magnum-setup/validation.png'})
+  await setup.screenshot({path:`${captureRoot}/magnum-setup/validation.png`})
   await first.getByRole('combobox',{name:'Location timezone'}).fill('America/Denver')
   await setup.getByRole('button',{name:'Add another planned location'}).click()
   await setup.getByRole('group',{name:'Location 2',exact:true}).getByLabel('Location name').fill('Mobile preview')
@@ -34,13 +35,13 @@ test('real Owner edits, resumes and reviews multi-location proposals with confli
   for(const width of [1440,1024,768,390,320]){
     await page.setViewportSize({width,height:1000})
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
-    await setup.screenshot({path:`/private/tmp/magnum-setup/locations-${width}.png`})
+    await setup.screenshot({path:`${captureRoot}/magnum-setup/locations-${width}.png`})
   }
   await page.setViewportSize({width:1440,height:1000})
   await page.reload()
   await setup.getByRole('button',{name:'Review',exact:true}).click()
   await expect(setup.getByText(/2 location proposals/)).toBeVisible()
-  await setup.screenshot({path:'/private/tmp/magnum-setup/review.png'})
+  await setup.screenshot({path:`${captureRoot}/magnum-setup/review.png`})
   await page.evaluate(async () => {
     const business = (await (await fetch('/api/admin/context')).json()).businesses[0]
     const path = `/api/admin/businesses/${business.id}/onboarding`

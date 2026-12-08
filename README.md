@@ -261,3 +261,9 @@ See the [SaaS and white-label architecture roadmap](docs/saas-onboarding-white-l
 ---
 
 **Magnum is a work in progress, designed to make service-business operations more reliable while keeping permission boundaries, scheduling integrity, and historical accountability explicit.**
+
+## Continuous integration
+
+See [CI jobs, diagnostics, failure-gate validation and required merge protection](docs/CI.md).
+See the [P0 journey coverage matrix and nightly reliability plan](docs/QA_COVERAGE.md).
+GitHub execution and branch-protection enforcement require the documented owner verification.

@@ -65,6 +65,8 @@ golden_snapshot = fn ->
   end
 end
 
+Code.require_file("qa_e2e.exs", __DIR__)
+
 case command do
   "seed" ->
     # Never overwrite a database containing other identities or login attempts.
@@ -363,6 +365,27 @@ case command do
     end
     IO.puts("PASS: both golden signup database invariants")
 
+  action when action in ["qa_prepare_booking", "qa_verify_booking", "qa_cleanup_booking"] ->
+    case action do
+      "qa_prepare_booking" -> SchedulerApi.QAE2E.prepare_booking(fixture)
+      "qa_verify_booking" -> SchedulerApi.QAE2E.verify_booking(fixture)
+      "qa_cleanup_booking" -> SchedulerApi.QAE2E.cleanup_booking(fixture)
+    end
+    IO.puts("QA_BOOKING_OK")
+
+  action when action in ["qa_verify_crew_owner", "qa_verify_crew_shop_manager"] ->
+    kind = if action == "qa_verify_crew_owner", do: "owner", else: "shop_manager"
+    SchedulerApi.QAE2E.verify_crew(fixture, kind)
+    IO.puts("QA_CREW_PERSISTENCE_OK")
+
+  "qa_snapshot_onboarding" ->
+    File.write!(System.fetch_env!("BFF_E2E_FIXTURE") <> ".qa-onboarding", :erlang.term_to_binary(SchedulerApi.QAE2E.onboarding_snapshot(fixture)))
+    File.chmod!(System.fetch_env!("BFF_E2E_FIXTURE") <> ".qa-onboarding", 0o600)
+
+  "qa_verify_onboarding" ->
+    SchedulerApi.QAE2E.verify_onboarding(fixture, System.fetch_env!("BFF_E2E_FIXTURE") <> ".qa-onboarding")
+    IO.puts("QA_ONBOARDING_PERSISTENCE_OK")
+
   "verify" ->
     subjects = Enum.map(fixture["users"], & &1["subject"])
     users = Repo.all(from u in User, where: u.keycloak_subject in ^subjects)
@@ -478,6 +501,7 @@ case command do
     end
 
   "cleanup" ->
+    SchedulerApi.QAE2E.cleanup_booking(fixture)
     subjects = Enum.map(fixture["users"], & &1["subject"])
 
     ids =

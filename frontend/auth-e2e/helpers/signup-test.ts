@@ -1,4 +1,4 @@
-import {test as base,expect} from '@playwright/test'
+import {test as base,expect} from '../../ci/test'
 // Deliberately omit raw Playwright traces: OIDC URLs, headers and bodies contain secrets.
 export const test=base.extend<{safeSignupDiagnostics:void}>({
  safeSignupDiagnostics:[async({page},use,testInfo)=>{

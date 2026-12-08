@@ -192,6 +192,31 @@ def check_reset_ownership():
     print("PASS: local Docker Desktop target, Compose ownership labels and exclusive auth resources")
 
 
+def check_test_runtime():
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        return check_reset_ownership()
+    require(os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted" and
+            os.environ.get("RUNNER_OS") == "Linux" and
+            Path(os.environ.get("GITHUB_WORKSPACE", "/")).resolve() == ROOT and
+            str(ROOT).startswith("/home/runner/work/") and
+            os.environ.get("MAGNUM_DISPOSABLE_CI") == "true",
+            "Auth CI requires an ephemeral GitHub-hosted Linux checkout")
+    context = docker_json("context", "inspect")[0]
+    require(context["Name"] == "default" and
+            context["Endpoints"]["docker"]["Host"] == "unix:///var/run/docker.sock" and
+            not any(os.environ.get(key) for key in ("DOCKER_HOST", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH")),
+            "Auth CI refuses remote or ambiguous Docker")
+    require(docker_json("info", "--format", "{{json .}}")["OSType"] == "linux", "Linux Docker required")
+    containers = docker_records("container", "ls", "--all")
+    volumes = docker_records("volume", "ls")
+    networks = docker_records("network", "ls")
+    check_owned_resources(
+        docker_json("container", "inspect", *(x["ID"] for x in containers)) if containers else [],
+        docker_json("volume", "inspect", *(x["Name"] for x in volumes)) if volumes else [],
+        docker_json("network", "inspect", *(x["ID"] for x in networks)) if networks else [])
+    print("PASS: disposable hosted CI Docker and resource ownership")
+
+
 def check_network_contract(config):
     require(config["networks"]["auth"]["internal"], "Auth network must be isolated")
     require(set(config["networks"]) == {"auth", "auth-local"} and

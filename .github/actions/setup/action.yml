@@ -1,0 +1,28 @@
+name: Magnum toolchain
+description: Install repository-pinned runtimes and locked dependencies without cross-PR caches
+inputs:
+  backend:
+    description: Install Elixir/OTP and Mix dependencies
+    default: 'false'
+  frontend:
+    description: Install Node and npm dependencies
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # v3
+      with:
+        cache: 'false'
+        env: 'false'
+        install_args: ${{ inputs.backend == 'true' && inputs.frontend == 'true' && 'erlang elixir node' || inputs.backend == 'true' && 'erlang elixir' || 'node' }}
+    - if: inputs.backend == 'true'
+      shell: bash
+      working-directory: backend
+      run: |
+        mix local.hex --force
+        mix local.rebar --force
+        mix deps.get --check-locked
+    - if: inputs.frontend == 'true'
+      shell: bash
+      working-directory: frontend
+      run: npm ci

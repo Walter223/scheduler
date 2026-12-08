@@ -1,3 +1,4 @@
+import {captureRoot} from '../ci/capture-root'
 import {readFileSync,mkdirSync} from 'node:fs'
 import {test,expect} from './helpers/signup-test'
 import {AdminPage} from './pages/AdminPage'
@@ -19,8 +20,8 @@ test('authenticated Owner creates an independent company without leaving signup 
  await expect(page.getByText('Golden Independent Studio',{exact:true})).toBeVisible()
  await expect(page.getByText('Your business is ready')).toBeVisible()
  await expect(page).toHaveURL(/\/signup$/)
- mkdirSync('/private/tmp/magnum-signup',{recursive:true})
- await page.screenshot({path:'/private/tmp/magnum-signup/golden-existing-success.png',fullPage:true})
+ mkdirSync(`${captureRoot}/magnum-signup`,{recursive:true})
+ await page.screenshot({path:`${captureRoot}/magnum-signup/golden-existing-success.png`,fullPage:true})
  await page.reload();await expect(page.getByText('Your business is ready')).toBeVisible()
  await page.getByRole('link',{name:'Sign in to Magnum',exact:true}).click()
  await expect(page.getByText('Signed in as E2E',{exact:true})).toBeVisible()
@@ -33,6 +34,6 @@ test('authenticated Owner creates an independent company without leaving signup 
  await page.goto(`/setup/${created.id}`)
  await page.getByRole('button',{name:'Begin setup',exact:true}).click()
  await expect(page.getByRole('region',{name:'Business setup'}).getByRole('button',{name:'Configure Golden Initial Shop',exact:true})).toBeVisible()
- await page.screenshot({path:'/private/tmp/magnum-signup/golden-existing-setup.png',fullPage:true})
+ await page.screenshot({path:`${captureRoot}/magnum-signup/golden-existing-setup.png`,fullPage:true})
  await page.goto('/admin');await admin.logout()
 })
