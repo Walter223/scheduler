@@ -25,7 +25,7 @@ test('public booking persists once, removes capacity and appears only in its aut
   await admin.login(users.find((u:{kind:string})=>u.kind==='golden_owner'))
   await expect(page.getByText('Signed in as E2E',{exact:true})).toBeVisible()
   await admin.business.selectOption(String(data.business_id));await admin.openCalendar()
-  await admin.calendar.getByLabel('Calendar date').fill(data.date)
+  await admin.calendar.getByLabel('Calendar date',{exact:true}).fill(data.date)
   await admin.calendar.getByRole('button',{name:`View ${data.service_name} · 9:00 AM · ${data.shop_name}`,exact:true}).click()
   const detail=page.getByRole('region',{name:'Appointment details'})
   await expect(detail.getByText(`QA Preview · ${data.vehicle_size}`,{exact:true})).toBeVisible()
