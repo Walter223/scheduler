@@ -37,21 +37,49 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup
+      - id: toolchain
+        uses: ./.github/actions/setup
         with:
           backend: 'true'
           frontend: 'true'
+      - name: Independent API contracts (no Chromium or Keycloak)
+        id: api
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
+        working-directory: frontend
+        run: npm run test:e2e:nightly -- --suite api
+      - name: Isolate browser dependencies from unused Microsoft APT source
+        id: apt_sources
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
+        run: >-
+          sudo env GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT"
+          RUNNER_OS="$RUNNER_OS" python3 scripts/ci/browser_apt_sources.py --apply
       - name: Chromium and Linux libraries
+        id: chromium
+        if: ${{ !cancelled() && steps.apt_sources.outcome == 'success' }}
         working-directory: frontend
         run: npx playwright install --with-deps chromium
+      - name: Anonymous browser journeys
+        id: anonymous
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' && steps.chromium.outcome == 'success' }}
+        working-directory: frontend
+        run: npm run test:e2e:nightly -- --suite anonymous
       - name: Initialize disposable auth infrastructure
+        id: auth_setup
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' && steps.chromium.outcome == 'success' }}
         run: |
           test ! -e infra/auth/.env
           python3 scripts/auth.py init
           printf '127.0.0.1 auth.magnum.test\n' | sudo tee -a /etc/hosts > /dev/null
-      - name: Independent API and browser suite repetitions
+      - name: Real-Keycloak browser journeys
+        id: authenticated
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' && steps.chromium.outcome == 'success' && steps.auth_setup.outcome == 'success' }}
         working-directory: frontend
-        run: npm run test:e2e:nightly
+        run: npm run test:e2e:nightly -- --suite authenticated
+      - name: Classify setup and suite outcomes (fail closed)
+        if: always()
+        env:
+          MAGNUM_NIGHTLY_STEPS: ${{ toJSON(steps) }}
+        run: python3 scripts/ci/nightly_report.py
       - name: Summarize even when setup or tests fail
         if: always()
         env:
