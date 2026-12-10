@@ -9,6 +9,8 @@ end
 endpoint = SchedulerApiWeb.Endpoint
 config = Application.fetch_env!(:scheduler_api, endpoint)
 
+Application.put_env(:scheduler_api, :browser_auth, %{origin: "http://127.0.0.1:5174", secure: false})
+
 Application.put_env(
   :scheduler_api,
   endpoint,
@@ -204,7 +206,19 @@ defmodule SchedulerApi.E2EFixtures do
   end
 end
 
+Code.require_file("api_e2e.exs", __DIR__)
+
 case {command, args} do
+  {"api-prepare", [run_id, key, role]} ->
+    IO.puts("MAGNUM_E2E_JSON:" <> Jason.encode!(SchedulerApi.APIE2E.prepare(run_id, key, role)))
+  {"api-control", [run_id, key, action]} ->
+    IO.puts("MAGNUM_E2E_JSON:" <> Jason.encode!(SchedulerApi.APIE2E.control(run_id, key, action)))
+  {"api-verify-signup", [run_id, key]} ->
+    IO.puts("MAGNUM_E2E_JSON:" <> Jason.encode!(SchedulerApi.APIE2E.verify_signup(run_id, key)))
+  {"api-cleanup", [run_id, key]} ->
+    IO.puts("MAGNUM_E2E_JSON:" <> Jason.encode!(SchedulerApi.APIE2E.cleanup(run_id, key)))
+  {"api-cleanup-all", [run_id]} ->
+    IO.puts("MAGNUM_E2E_JSON:" <> Jason.encode!(SchedulerApi.APIE2E.cleanup(run_id)))
   {"server", []} ->
     receive do
       :stop -> :ok

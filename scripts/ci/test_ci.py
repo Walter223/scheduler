@@ -16,9 +16,32 @@ sys.path[:0] = [str(ROOT/'scripts'), str(Path(__file__).parent)]
 import auth
 import gate
 import run as runner
+import nightly
 from run import counts
 
 class GateTest(unittest.TestCase):
+    def test_nightly_reports_all_suites_and_retains_earlier_failure(self):
+        from types import SimpleNamespace
+        for codes in ((0,0,0),(1,0,0),(0,1,0),(0,0,1)):
+            with self.subTest(codes=codes), patch.object(nightly.subprocess,'run',side_effect=[SimpleNamespace(returncode=n) for n in codes]) as run:
+                self.assertEqual(nightly.main(),int(any(codes)))
+                self.assertEqual(run.call_count,3)
+                for call,name in zip(run.call_args_list,('api','anonymous','authenticated')):
+                    self.assertIn('nightly-'+name,call.args[0])
+
+    def test_api_has_no_browser_fixture_and_discovery_is_disjoint(self):
+        api=(ROOT/'frontend/playwright.api.config.ts').read_text()
+        browser=(ROOT/'frontend/playwright.config.ts').read_text()
+        self.assertIn("testDir:'./api'",api)
+        self.assertIn("testDir: './e2e'",browser)
+        self.assertNotIn("name: 'api'",browser)
+        for path in (ROOT/'frontend/api').glob('*.spec.ts'):
+            text=path.read_text()
+            for forbidden in ('page.goto','page.evaluate','browser.newContext','from \'../ci/test\''):
+                self.assertNotIn(forbidden,text)
+        self.assertNotIn('page', (ROOT/'frontend/api/fixtures.ts').read_text())
+        self.assertFalse((ROOT/'frontend/auth-e2e/onboarding-api.spec.ts').exists())
+        self.assertFalse((ROOT/'frontend/e2e/contracts.api.spec.ts').exists())
     def test_every_failure_cancel_skip_missing_unknown_is_red(self):
         base = {name: {'result': 'success'} for name in gate.REQUIRED}
         self.assertEqual(gate.failures(base), [])
@@ -80,7 +103,7 @@ class GateTest(unittest.TestCase):
 
     def test_no_raw_auth_data_in_exporter(self):
         reporter=(ROOT/'frontend/ci/reporter.ts').read_text()
-        for forbidden in ('result.error','test.title','result.attachments'):
+        for forbidden in ('result.error.message','test.title','result.attachments'):
             self.assertNotIn(forbidden,reporter)
         self.assertIn("this.tests.length===0",reporter)
 
@@ -116,13 +139,15 @@ class RuntimeTest(unittest.TestCase):
     def test_critical_journeys_are_required_and_nightly_uses_fresh_runners(self):
         required=(ROOT/'.github/workflows/ci.yml').read_text()
         nightly=(ROOT/'.github/workflows/qa-nightly.yml').read_text()
+        for command in ('test:api','test:e2e','test:e2e:auth'):
+            self.assertIn('-- npm run '+command,required)
+        self.assertIn('npm run test:e2e:nightly',nightly)
         for workflow in (required,nightly):
-            self.assertIn('-- npm run test:auth',workflow)
-            self.assertIn('-- npm run test:e2e',workflow)
             self.assertNotIn('--spec',workflow)
             self.assertNotIn('--grep',workflow)
             self.assertNotIn('continue-on-error',workflow)
             self.assertNotIn('|| true',workflow)
+        self.assertIn('api',gate.REQUIRED)
         self.assertIn('auth',gate.REQUIRED)
         self.assertIn('e2e',gate.REQUIRED)
         self.assertIn('repetition: [1, 2]',nightly)

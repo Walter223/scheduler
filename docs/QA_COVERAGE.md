@@ -1,4 +1,72 @@
-# Magnum QA-1: P0 journey coverage
+# Magnum QA-3: browser and API coverage
+
+Current classification: **20 anonymous browser + 42 authenticated browser + 12
+direct API cases = 74 Playwright cases**. The component runner remains separate
+(145 tests). See the [exact per-case route inventory](E2E_ROUTE_INVENTORY.md).
+
+## Suite boundaries and preservation
+
+- `frontend/e2e/`: browser interactions and visible outcomes; `npm run test:e2e`.
+- `frontend/auth-e2e/`: real-Keycloak browser workflows; `npm run test:e2e:auth`.
+  `test:auth` remains the compatibility command with supported `--spec` overrides.
+- `frontend/api/`: direct APIRequestContext contracts; `npm run test:api`. No page,
+  browser context or Keycloak service is required for API execution. Its own
+  guarded test identities/sessions/proofs do not claim OIDC coverage.
+- `npm run test:e2e:nightly` runs fresh API, anonymous and authenticated invocations
+  with separate reports and retains failure if any suite fails. The scheduled
+  matrix repeats that sequence twice on separate disposable GitHub runners.
+
+All original 67 cases survive: four public API cases and one HTTP-only onboarding
+case moved; 62 browser cases remain. Seven extracted API cases independently
+report the previously embedded session, CSRF/origin, role/tenant and signup
+proof/replay assertions. No coverage was made optional. Browser Setup establishes
+its own saved draft through UI; it does not depend on API execution.
+
+The required PR jobs are **Tests / API**, **E2E / Anonymous** and **E2E /
+Authenticated (real Keycloak)**, alongside backend, components and two static jobs.
+`Magnum / Required` requires all **seven** results to be success. Failure,
+cancellation, unexpected skip, missing result, zero test discovery and invalid
+reports remain fail-closed. CI retries are zero.
+
+## Booking-to-calendar repair
+
+The exact reproduced error was a Playwright strict-mode violation on
+`getByLabel('Calendar date').fill(...)`: substring matching selected the input
+and the navigation region named “Calendar dates.” `{exact:true}` fixes only
+that locator. The focused real-Keycloak journey passed after correction, with
+public booking persistence/capacity, Owner calendar detail and unrelated Manager
+UI isolation still asserted. No production logic or security policy changed.
+
+## Current verification
+
+- API independently executed: **12 passed**, no failures/skips.
+- Focused repaired real-Keycloak booking journey: **1 passed**.
+- Backend `MIX_ENV=test mix precommit`: **582 passed**.
+- Components: **145 passed**; frontend lint, TypeScript and build passed.
+- CI/gate checks: **14 passed**; both workflows pass actionlint.
+- Full authenticated suite: **42 passed**; anonymous browser suite: **20 passed**,
+  both without failures/skips. Final auth DB verifier and independent per-case
+  persistence checks passed.
+- Both API/browser failure probes and zero-discovery probes exited 1 with retained
+  sanitized reports. Temporary probes were removed; restored suites passed.
+- Cleanup checks found no owned test fixtures or disposable Keycloak realms;
+  ports 4002/5174 are free and development listeners are unchanged.
+- Nightly orchestration is unit-tested; a complete hosted nightly execution is
+  still unverified. See [CI](CI.md) for exact results and artifact locations.
+- These results record the local QA-3 checkpoint. CI-2 publishes reviewed changes
+  on a feature branch; inspect that PR’s checks for hosted acceptance. The historical
+  red run’s 42/43 authenticated and 24/24 combined results must not be relabeled
+  as new split-suite results.
+
+No development records, accounts, user-owned services or development schema were
+changed. API and browser catalog leases are created per invocation and cleaned;
+sharing helper code does not reuse a prior suite’s mutable data.
+
+## Historical QA-1 journey matrix
+
+The following records QA-1 before the QA-3 reorganization. Paths/counts and local
+Docker limitations in this historical section are superseded by the current
+classification and verification above. Its product gaps remain relevant.
 
 Checkpoint: 2026-12-07. This is an inventory of implemented tests, **not a claim
 that the new authenticated assertions passed locally**. Docker Desktop is unavailable.

@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { test, expect } from '../ci/test'
+import { test, expect } from './fixtures'
 import type { Service } from '../src/types/booking'
 
 // Read the invocation-owned catalog without allocating dates or launching a browser.

@@ -1,6 +1,20 @@
 defmodule SchedulerApi.QAE2EGuardTest do
   use SchedulerApi.DataCase, async: true
   Code.require_file("../../scripts/qa_e2e.exs", __DIR__)
+  Code.require_file("../../scripts/api_e2e.exs", __DIR__)
+
+  test "API fixture commands refuse the ordinary test database before any mutation" do
+    run = Ecto.UUID.generate()
+
+    for operation <- [
+          fn -> SchedulerApi.APIE2E.prepare(run, Ecto.UUID.generate(), "business_owner") end,
+          fn -> SchedulerApi.APIE2E.control(run, Ecto.UUID.generate(), "suspend") end,
+          fn -> SchedulerApi.APIE2E.verify_signup(run, Ecto.UUID.generate()) end,
+          fn -> SchedulerApi.APIE2E.cleanup(run) end
+        ] do
+      assert_raise RuntimeError, ~r/owned test database/, operation
+    end
+  end
 
   test "QA commands refuse ordinary test databases and malformed ownership before any mutation" do
     fixture = %{

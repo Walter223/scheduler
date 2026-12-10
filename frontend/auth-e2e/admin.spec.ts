@@ -29,20 +29,7 @@ for (const kind of ['owner', 'manager', 'shop_manager', 'employee']) {
       await expect(admin.navigation.getByRole('button', { name: 'Business settings' })).toHaveCount(kind === 'owner' ? 1 : 0)
       await expect(admin.navigation.getByRole('button', { name: 'Employees and HR' })).toHaveCount(1)
       await expect(admin.navigation.getByRole('button', { name: 'Staff schedules' })).toHaveCount(kind === 'manager' ? 0 : 1)
-      if (kind === 'manager') {
-        // Owner membership operations remain forbidden despite permitted lower-role delegation.
-        const result = await page.evaluate(async () => {
-          const business = (await (await fetch('/api/admin/context')).json()).businesses[0]
-          const me = await (await fetch('/api/me')).json()
-          const memberships = await (await fetch(`/api/admin/businesses/${business.id}/memberships`)).json()
-          const target = memberships.data.items[0]
-          const response = await fetch(`/api/admin/businesses/${business.id}/memberships/${target.id}/revoke`, {
-            method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf-token': me.csrf_token }, body: '{}',
-          })
-          return response.status
-        })
-        expect(result).toBe(403)
-      }
+
     }
     await admin.logout()
     await expect(page.getByRole('status')).toContainText('Signed out of Magnum')

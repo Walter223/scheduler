@@ -25,7 +25,7 @@ test('public booking persists once, removes capacity and appears only in its aut
   await admin.login(users.find((u:{kind:string})=>u.kind==='golden_owner'))
   await expect(page.getByText('Signed in as E2E',{exact:true})).toBeVisible()
   await admin.business.selectOption(String(data.business_id));await admin.openCalendar()
-  await admin.calendar.getByLabel('Calendar date').fill(data.date)
+  await admin.calendar.getByLabel('Calendar date',{exact:true}).fill(data.date)
   await admin.calendar.getByRole('button',{name:`View ${data.service_name} · 9:00 AM · ${data.shop_name}`,exact:true}).click()
   const detail=page.getByRole('region',{name:'Appointment details'})
   await expect(detail.getByText(`QA Preview · ${data.vehicle_size}`,{exact:true})).toBeVisible()
@@ -41,8 +41,6 @@ test('public booking persists once, removes capacity and appears only in its aut
    await otherPage.goto(`/admin?business=${data.business_id}`)
    await expect(manager.business).not.toHaveValue(String(data.business_id))
    await expect(otherPage.getByText(data.service_name,{exact:true})).toHaveCount(0)
-   const denied=await otherPage.request.get(`/api/admin/businesses/${data.business_id}/calendar?date=${data.date}&days=1&status=all&limit=50`)
-   expect(denied.status()).toBe(403);expect(await denied.json()).toEqual({error:'forbidden'})
    await manager.logout()
   }finally{await other.close()}
  }finally{fixture('qa_cleanup_booking')}

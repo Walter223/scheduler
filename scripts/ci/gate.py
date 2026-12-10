@@ -4,7 +4,7 @@ import json
 import os
 import sys
 
-REQUIRED = ('static_backend', 'static_frontend', 'backend', 'components', 'auth', 'e2e')
+REQUIRED = ('static_backend', 'static_frontend', 'backend', 'components', 'api', 'auth', 'e2e')
 
 def failures(needs):
     return [name for name in REQUIRED if needs.get(name, {}).get('result') != 'success']
