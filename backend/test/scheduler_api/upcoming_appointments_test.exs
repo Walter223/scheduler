@@ -54,13 +54,27 @@ defmodule SchedulerApi.UpcomingAppointmentsTest do
         handler_id,
         [:scheduler_api, :repo, :query],
         fn _, _, metadata, pid ->
-          if String.contains?(metadata.query, ~s(FROM "appointments")),
+          if self() == pid and String.contains?(metadata.query, ~s(FROM "appointments")),
             do: send(pid, {:query, metadata.query})
         end,
         owner
       )
 
-    on_exit(fn -> :telemetry.detach(handler_id) end)
+    on_exit(fn ->
+      :telemetry.detach(handler_id)
+
+      refute Enum.any?(
+               :telemetry.list_handlers([:scheduler_api, :repo, :query]),
+               &(&1.id == handler_id)
+             )
+    end)
+
+    # Another process can query appointments while this global handler is attached.
+    # Wait for its query to finish so capture isolation is tested deterministically.
+    Task.async(fn -> Repo.all(from a in Appointment, select: a.id, limit: 1) end)
+    |> Task.await()
+
+    refute_received {:query, _}
 
     # The production exclusion constraint forbids equal active starts. Keep it
     # intact: verify the emitted secondary ORDER BY and equal-time cursor branch.
