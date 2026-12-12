@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Deliberate foreground operation; no --yes or startup migration path.
+set -euo pipefail
+if [[ $# == 1 && "$1" == '--help' ]]; then
+  printf '%s\n' 'Interactively migrate only scheduler_api_dev through the guarded launcher.' \
+    'Requires a verified backup; never resets data. Port 4000 must be free.' \
+    'After success the underlying launcher starts Phoenix in this terminal.' \
+    'Use Ctrl-C to stop that foreground server; it is not background-launcher owned.'
+  exit 0
+fi
+[[ $# == 0 ]] || { printf 'ERROR: No arguments accepted; interactive confirmation is mandatory.\n' >&2; exit 2; }
+[[ -t 0 && -t 1 ]] || { printf 'ERROR: Run interactively in iTerm2; no migration started.\n' >&2; exit 2; }
+command -v python3 >/dev/null || { printf 'ERROR: python3 is required.\n' >&2; exit 1; }
+script_dir="$(python3 -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve().parent)' "${BASH_SOURCE[0]}")"
+printf '%s\n' 'DEVELOPMENT ONLY: scheduler_api_dev. Port 4000 must be free.' \
+  'The existing launcher verifies the target, backup, migrations and data preservation.' \
+  'After success it starts Phoenix in this terminal. No Vite startup or database reset.'
+printf 'Type exactly MIGRATE scheduler_api_dev to continue: '
+IFS= read -r answer
+[[ "$answer" == 'MIGRATE scheduler_api_dev' ]] || { printf 'Cancelled; no migration started.\n'; exit 1; }
+exec python3 "$script_dir/dev-backend.py" --migrate --confirm-database scheduler_api_dev

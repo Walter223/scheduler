@@ -1,5 +1,11 @@
 # SaaS onboarding and white-label readiness
 
+Current implementation checkpoint and next milestones:
+[UX, business activation, addresses and E2E roadmap](product-activation-ux-roadmap.md).
+Verified signup and the Setup frontend now exist. Earlier statements below that
+signup/UI are unimplemented are historical; draft application and publishing are
+still unimplemented. Signup success requires ordinary login, not an automatic session.
+
 Architecture audit, 2026-10-31. This is a proposed roadmap, not implemented signup or white-label functionality. Keycloak authenticates; Phoenix authorizes Magnum access. Authentication alone grants no tenant access.
 
 6A-1 adds the internal [new-business provisioning foundation](../backend/BUSINESS_PROVISIONING.md)

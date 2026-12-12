@@ -57,6 +57,7 @@ test('Services saves only catalog proposals and resumes the server response',asy
   expect(screen.getByText(/Configuration is deferred/)).toBeTruthy()
   fireEvent.click(screen.getByRole('button',{name:'Add vehicle category'}))
   fireEvent.change(screen.getByLabelText('Category 1 name'),{target:{value:'Custom car'}})
+  fireEvent.click(screen.getByText('Need a starting point?'))
   fireEvent.click(screen.getByRole('button',{name:'Use exterior-care suggestion'}))
   fireEvent.change(screen.getByLabelText('Custom car price (USD)'),{target:{value:'105.25'}})
   fireEvent.click(screen.getByRole('button',{name:'Save draft'}))

@@ -4,7 +4,7 @@
 
 Magnum is an actively developed full-stack application for customer booking, multi-shop operations, employee management, and appointment staffing. The project explores how to build reliable workflows for service businesses where **scheduling conflicts, tenant boundaries, employee access, and historical records** matter as much as the user interface.
 
-> **Status: active development / portfolio project.** Customer booking, authenticated administration, employee HR workflows, appointment calendars, and crew management are implemented. Some management features currently exist only as protected backend APIs. Self-service SaaS onboarding, white-label customer sites, subscriptions, and production deployment are **not** implemented. This is not a production-ready service.
+> **Status: active development / portfolio project.** Customer booking, authenticated administration, employee HR workflows, appointment calendars, crew management, verified business signup and private onboarding drafts are implemented. Some management features currently exist only as protected backend APIs. Applying/publishing onboarding configuration, tenant-specific customer sites, subscriptions and production deployment are **not** implemented. This is not a production-ready service.
 
 ## What works today
 
@@ -18,7 +18,7 @@ Magnum is an actively developed full-stack application for customer booking, mul
 | **Employees & HR** | Active/Former Employees directory, employee profiles and employment periods, contact/classification changes, shop assignments, termination, and rehire | HR records and application login accounts are distinct; invitations are not implemented |
 | **Protected operational APIs** | Employee work shifts, effective-dated compensation, memberships, role grants, and audited access changes | These APIs do not yet have complete corresponding Admin management screens |
 
-The platform's data model supports separate businesses and shops, scoped access, and employees with distinct employment relationships. **That foundation does not yet mean arbitrary companies can register and publish their own booking sites.** See the [SaaS onboarding roadmap](docs/saas-onboarding-white-label-roadmap.md).
+The platform supports independent verified business registration, scoped access, and employees with distinct employment relationships. **Signup and completed Setup drafts do not publish a new booking site.** See the [current UX, activation, address and E2E roadmap](docs/product-activation-ux-roadmap.md).
 
 ## Engineering highlights
 
@@ -240,7 +240,7 @@ The repository includes frontend design assets, but **no committed screenshots o
 ## Roadmap — planned, not implemented
 
 - **Complete Admin operations UI:** Work-shift scheduling, compensation and access-management screens, business settings, and deeper calendar/accessibility refinement. Protected backend APIs for several of these workflows already exist.
-- **Self-service SaaS onboarding:** New-business provisioning, verified initial Owner activation, shop creation, and staff invitations with explicit acceptance and role assignment.
+- **Onboarding application and publication:** Apply reviewed location/catalog/branding drafts to live configuration, tenant-specific public booking, and staff invitations with explicit acceptance and role assignment. Verified new-business/first-shop/Owner provisioning already exists.
 - **Tenant-specific customer experience:** Business-specific public booking routes, configurable hours/availability policies, editable service catalogs, logo/color customization, and eventually optional custom domains.
 - **Integrations and commerce:** Shop-scoped, opt-in one-way Google Calendar publishing; payment and subscription lifecycles; customer communication workflows.
 - **Production readiness:** Privileged-access MFA, deployment and operational hardening, abuse controls, retention/incident procedures, monitoring, and later performance/load testing (including Grafana/k6).
@@ -249,6 +249,7 @@ See the [SaaS and white-label architecture roadmap](docs/saas-onboarding-white-l
 
 ## Further technical documentation
 
+- [Global ZSH development commands and safe lifecycle ownership](docs/development-commands.md)
 - [Booking, availability, and backend behavior](backend/README.md)
 - [Authentication and sessions](backend/AUTHENTICATION.md)
 - [Admin permission discovery](backend/ADMIN_CONTEXT.md)
@@ -259,6 +260,7 @@ See the [SaaS and white-label architecture roadmap](docs/saas-onboarding-white-l
 - [Scheduling APIs](backend/SCHEDULING_API.md)
 - [Role management API](backend/ROLE_MANAGEMENT_API.md)
 - [SaaS architecture roadmap](docs/saas-onboarding-white-label-roadmap.md)
+- [Current UX, business activation, address and E2E roadmap](docs/product-activation-ux-roadmap.md)
 
 ---
 
