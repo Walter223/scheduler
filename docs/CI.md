@@ -31,7 +31,9 @@ there is no API→E2E mutable-state prerequisite.
 
 `test:auth` remains compatible. `test:e2e:nightly` uses `scripts/ci/nightly.py` to
 run independently reported API, anonymous and authenticated suites in sequence;
-it tries all three and preserves any earlier failure. The nightly matrix performs
+without arguments it tries all three and preserves any earlier failure. Hosted
+nightly invokes each with `--suite` after its explicit setup gates (see CI-4 below).
+The nightly matrix performs
 two fresh-run repetitions on separate hosted VMs. `check-full.sh` explicitly runs
 both API and anonymous suites; it no longer relies on the old mixed project.
 
@@ -73,7 +75,100 @@ Read-only cleanup checks found zero owned fixtures in both test partitions and
 zero disposable acceptance realms. Ports 4002/5174 are released; development
 Phoenix/Vite retain their original PIDs. No new migration or dependency is required.
 Full nightly orchestration has unit failure-propagation coverage and separately
-verified constituent commands; hosted nightly repetitions have not been executed.
+verified constituent commands; the QA-3 split-suite nightly repetitions have not
+yet been verified on GitHub. Pre-merge nightly failures are documented below.
+
+## CI-4 nightly setup reliability
+
+PR [#1](https://github.com/Walter223/scheduler/pull/1) was merged as `2a825835`
+on December 10 UTC (December 9 in Denver). It includes the exact calendar-date
+locator correction and the API/browser separation. The post-merge
+[main CI run 48442575976](https://github.com/Walter223/scheduler/actions/runs/48442575976)
+passed all seven prerequisite jobs and `Magnum / Required`; this verifies PR #1
+on main, not the new CI-4 nightly changes. The earlier scheduled runs
+[48142659440](https://github.com/Walter223/scheduler/actions/runs/48142659440) and
+[48419953786](https://github.com/Walter223/scheduler/actions/runs/48419953786)
+executed the old `aa933747` commit, not that correction. Three completed auth
+repetitions each recorded 42 passes and the same booking/calendar failure; their
+combined anonymous/API suites passed 24 cases. The remaining December 9 repetition
+failed Chromium installation: the runner's unrelated Microsoft Ubuntu prod APT
+feed returned HTTP 403, causing apt to exit 100. Its subsequent 24 failed tests
+were misleading downstream results. These historical counts precede the split.
+
+### Execution and failure policy
+
+Each fresh VM now executes explicit independent steps:
+
+1. Install pinned toolchains/dependencies.
+2. Run direct API contracts; Chromium and Keycloak are not prerequisites.
+3. Isolate the unused Microsoft prod APT feed, then install Chromium/dependencies.
+4. Run anonymous browser journeys only after successful Chromium setup.
+5. Initialize disposable auth infrastructure, then run real-Keycloak journeys.
+   An ordinary API/anonymous failure does not block this independent suite.
+6. Always classify setup/suite outcomes, summarize and attempt artifact upload.
+
+Every executable suite condition checks its actual prerequisites and cancellation,
+not the success of unrelated tests. Failed toolchain setup blocks all suites;
+failed browser setup blocks browser suites but API already ran; failed auth setup
+blocks authenticated journeys. Setup failures remain failed steps. There is no
+`continue-on-error`, test retry, ignored exit code, relaxed assertion or new sleep.
+Both matrix repetitions continue independently, with the existing 45-minute budgets.
+
+`nightly_report.py` requires success for all four setup stages and all three suites,
+plus valid nonzero suite reports with no failed/skipped tests. Missing, unknown,
+cancelled or unexpectedly skipped outcomes fail closed. A failed command cannot
+be made green by a passing/stale test report. The existing PR merge gate is unchanged.
+
+### Narrow APT isolation
+
+`browser_apt_sources.py --apply` runs only on disposable GitHub-hosted Linux with
+Ubuntu 24.04. It disables only the exact unused source
+`https://packages.microsoft.com/ubuntu/24.04/prod`, suite `noble`, component `main`.
+It understands `.list` entries and single-purpose Deb822 `.sources` stanzas,
+preserves other entries and signing configuration, and retains originals with
+`.magnum-ci-backup` suffix on the ephemeral VM. Repeated application is safe.
+An absent matching feed is a no-op; ambiguous mixed-source entries fail before
+writes. No signature check or required Ubuntu repository is disabled. This is
+nightly-only; PR browser jobs still use their existing installer.
+
+Do not run this source-isolation command on developer/self-hosted machines.
+No local APT configuration or development service is changed by the CI guard tests.
+If a hosted runner changes OS/source format, inspect that setup failure instead of
+relaxing signature checks or adding broad retries.
+
+### Diagnostics and verification
+
+Open the nightly run's first red setup/suite step, then its artifact
+`nightly-<repetition>-<attempt>`. `nightly-status.json` and `.md` separate setup
+failure/cancellation/skipping from suite test failures, runtime/discovery failures,
+unexpected skipped tests and missing/invalid reports. `summary.md` includes that
+table alongside independently executed suite counts. Blocked suites are explicitly
+not passes. `test_failures` can include assertions, hooks or test-runtime failures;
+use the safe browser source locations/network/screenshots to distinguish them.
+Raw authentication messages, tokens, cookies and provider URLs remain excluded.
+Suite folders are now `nightly-api/`, `nightly-anonymous/`, `nightly-authenticated/`.
+
+Focused local checks (no Docker, services or databases):
+
+```sh
+python3 scripts/ci/test_ci.py
+actionlint .github/workflows/ci.yml .github/workflows/qa-nightly.yml
+git diff --check
+```
+
+CI-4 local result: **27 CI guard tests passed**, both workflows passed actionlint,
+and diff checks passed. No application/browser suite was rerun locally because
+these changes affect only CI orchestration, source isolation and diagnostics.
+
+Guards cover the actual workflow-condition truth table, independent suite selection,
+all-success/failure/cancellation/skip/missing outcomes, report validation, subprocess
+exit status, retained summaries/artifacts, and narrowly scoped APT edits against
+temporary fixtures. They do not prove a real Ubuntu APT download or hosted upload.
+After approval to publish, execute the feature-branch nightly workflow and verify
+both fresh repetitions and their artifact classification. Hosted setup-failure
+injection should use a disposable branch/run, never weaken required checks.
+Forced cancellation/runner loss can prevent finalizers or uploads from executing;
+the workflow remains cancelled/red rather than falsely passing.
 
 The extra API job adds one small disposable VM/PostgreSQL service to PR checks.
 Hosted cold setup costs remain unmeasured for QA-3; the 13.7-second local API test
@@ -147,7 +242,8 @@ from 02:36:36 to 02:45:59 UTC on 2026-12-08 (about 9m23s wall time).
    `ci-<job>-<attempt>`). Inspect `auth/result.json` for totals/reason and
    `auth/browser.json` for failed `spec.ts:line`. Other jobs use corresponding
    folders (`e2e/`, `backend/`, etc.). Nightly uses `nightly-<repetition>-<attempt>`
-   and `nightly-auth/` / `nightly-booking/` folders.
+   and `nightly-api/`, `nightly-anonymous/`, `nightly-authenticated/` folders;
+   older pre-QA-3 runs used `nightly-auth/` / `nightly-booking/`.
 5. Open the masked `*-failure.png` and `*-network.json` beside those JSON reports.
    Network entries contain method/path/status only; they cannot establish request
    parameters or response bodies. No Playwright HTML report or Trace Viewer ZIP is

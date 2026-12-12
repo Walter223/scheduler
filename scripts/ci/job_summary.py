@@ -14,6 +14,8 @@ for report in reports:
     summary+=f"| {report['suite']} | {report['status']} | {report['tests']} | {report['failures']} | {report['skipped']} |\n"
 if not reports:
     summary+='\nNo suite report was produced. Setup failed or tests were not reached; this is not a passing test result.\n'
+if (root/'nightly-status.md').exists():
+    summary+='\n'+(root/'nightly-status.md').read_text()
 (root/'job.json').write_text(json.dumps({'status':status,'reports':reports},indent=2))
 (root/'summary.md').write_text(summary)
 with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as stream:stream.write(summary)
