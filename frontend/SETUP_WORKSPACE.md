@@ -1,5 +1,22 @@
 # Owner Setup workspace — 7A-3
 
+## UX-D service cards checkpoint
+
+Services now use compact repeatable cards with Add service, named Edit/Remove
+actions and one expanded editor. Essentials are name, description, positive shared
+duration and exact USD vehicle-category prices. Location selection remains explicit;
+offering/mode and per-shop price/duration overrides use native disclosures. Add/Edit
+focuses the service name; removing a card focuses a surviving editor or Add service.
+Inline blur validation associates errors with fields. It supplements server validation,
+never marks the saved workflow complete or changes booking rules.
+
+Parent Save, revision conflict, identical uncertain retry, access clearing and
+focus-based state preservation remain unchanged. Zero-duration extras and per-vehicle
+draft time overrides are not supported. Existing server limits (100 services, 20
+categories, 64 KB body) remain; invalid/incomplete service entries cannot be saved,
+while an empty catalog may be deferred without passing Services. No migration or new API.
+See the [activation/UX/domain roadmap](../docs/product-activation-ux-roadmap.md).
+
 Setup appears only for the server-discovered `setup` capability, derived from the
 existing Owner-only `access_manage` permission. Protected onboarding endpoints
 remain authoritative. No domain authorization or persistence policy changed.

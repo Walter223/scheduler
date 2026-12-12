@@ -43,6 +43,7 @@ test('persisted wizard progresses, skips empty team, resumes and finishes an unp
  await expect(setup.getByRole('button',{name:'Services',exact:true})).toHaveAttribute('aria-current','step')
  await setup.getByRole('button',{name:'Add vehicle category',exact:true}).click()
  await setup.getByLabel('Category 1 name').fill('Custom car')
+ await setup.getByText('Need a starting point?',{exact:true}).click()
  await setup.getByRole('button',{name:'Use exterior-care suggestion',exact:true}).click()
  await setup.getByRole('group',{name:'Proposed shop availability',exact:true}).getByLabel('Acceptance b shop 1',{exact:true}).check()
  await setup.getByLabel('Custom car price (USD)',{exact:true}).fill('125.00')

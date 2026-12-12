@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Never use port-based kill commands or docker compose down.
+set -euo pipefail
+command -v python3 >/dev/null || { printf 'ERROR: python3 is required.\n' >&2; exit 1; }
+script_dir="$(python3 -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve().parent)' "${BASH_SOURCE[0]}")"
+exec python3 "$script_dir/dev-lifecycle.py" stop "$@"

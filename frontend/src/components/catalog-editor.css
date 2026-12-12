@@ -1,0 +1,44 @@
+.admin-shell .setup-catalog .catalog-intro,
+.admin-shell .setup-catalog .catalog-list-heading,
+.admin-shell .setup-catalog .catalog-service-heading { display:flex; align-items:start; justify-content:space-between; gap:16px; min-width:0; }
+.admin-shell .setup-catalog h3 { margin:0 0 8px; }
+.admin-shell .setup-catalog h4 { margin:0 0 6px; font-size:1rem; overflow-wrap:anywhere; }
+.admin-shell .setup-catalog p { line-height:1.5; }
+.admin-shell .setup-catalog .catalog-intro p { margin:0; }
+.admin-shell .setup-catalog .catalog-hint,
+.admin-shell .setup-catalog .catalog-service-heading p,
+.admin-shell .setup-catalog small { color:var(--admin-muted); font-size:13px; }
+.admin-shell .setup-catalog .catalog-draft-badge { flex:0 0 auto; color:var(--admin-accent); border:1px solid var(--admin-border); padding:5px 9px; border-radius:6px; font-size:12px; }
+.admin-shell .setup-catalog .catalog-category-grid,
+.admin-shell .setup-catalog .catalog-price-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)); gap:12px; }
+.admin-shell .setup-catalog .setup-category { padding:10px; border:1px solid var(--admin-border); border-radius:6px; margin:0; }
+.admin-shell .setup-catalog .catalog-categories > button { margin-top:12px; }
+.admin-shell .setup-catalog .catalog-list-heading { align-items:center; margin:24px 0 12px; }
+.admin-shell .setup-catalog .catalog-list-heading h4 { margin:0; }
+.admin-shell .setup-catalog .catalog-list-heading span { color:var(--admin-muted); font-weight:400; }
+.admin-shell .setup-catalog .catalog-empty { padding:24px 16px; border:1px dashed var(--admin-border); border-radius:8px; }
+.admin-shell .setup-catalog .catalog-service-list { display:grid; gap:12px; }
+.admin-shell .setup-catalog .catalog-service-card { margin:0; padding:16px; background:var(--admin-surface); border-radius:10px; }
+.admin-shell .setup-catalog .catalog-service-card > legend { color:var(--admin-muted); font-size:12px; }
+.admin-shell .setup-catalog .catalog-service-heading > div:first-child { min-width:0; flex:1; }
+.admin-shell .setup-catalog .catalog-service-heading p { margin:0; }
+.admin-shell .setup-catalog .catalog-card-actions { display:flex; flex-wrap:wrap; gap:8px; flex-shrink:0; }
+.admin-shell .setup-catalog .catalog-service-body { margin-top:20px; }
+.admin-shell .setup-catalog .catalog-service-body[hidden] { display:none; }
+.admin-shell .setup-catalog .catalog-basics { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr); gap:16px; }
+.admin-shell .setup-catalog .catalog-description { grid-column:1/-1; }
+.admin-shell .setup-catalog .catalog-location-options { display:flex; flex-wrap:wrap; gap:12px 20px; }
+.admin-shell .setup-catalog .setup-price-row { margin:0; }
+.admin-shell .setup-catalog .catalog-disclosure { margin-top:12px; border-top:1px solid var(--admin-border); }
+.admin-shell .setup-catalog .catalog-disclosure > summary { color:var(--admin-accent); font-size:14px; cursor:pointer; padding:12px 0; overflow-wrap:anywhere; }
+.admin-shell .setup-catalog .catalog-disclosure > summary:focus-visible { outline:2px solid var(--admin-purple); outline-offset:2px; }
+.admin-shell .setup-catalog .catalog-field-error { color:var(--admin-danger); font-size:13px; margin:6px 0; }
+.admin-shell .setup-catalog [aria-invalid=true] { border-color:var(--admin-danger); }
+@media(max-width:700px) {
+  .admin-shell .setup-catalog .catalog-intro { flex-direction:column; gap:8px; }
+  .admin-shell .setup-catalog .catalog-basics { grid-template-columns:minmax(0,1fr); }
+  .admin-shell .setup-catalog .catalog-service-heading { flex-direction:column; gap:12px; }
+  .admin-shell .setup-catalog .catalog-card-actions { width:100%; }
+  .admin-shell .setup-catalog .catalog-service-card { padding:12px; }
+  .admin-shell .setup-catalog .catalog-list-heading { flex-wrap:wrap; }
+}
