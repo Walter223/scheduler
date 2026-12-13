@@ -16,7 +16,7 @@ test('real Owner edits, resumes and reviews multi-location proposals with confli
   await expect(setup.getByRole('status')).toHaveText('Saved to this business.')
   mkdirSync(`${captureRoot}/magnum-setup`,{recursive:true})
   await setup.screenshot({path:`${captureRoot}/magnum-setup/overview.png`})
-  await setup.getByRole('button',{name:'Business',exact:true}).click()
+  await setup.getByRole('button',{name:'Your business',exact:true}).click()
   await setup.getByRole('button',{name:'Locations',exact:true}).click()
   const first=setup.getByRole('group',{name:'Location 1',exact:true})
   await first.getByLabel('Shop address', {exact:true}).fill('100 Fictional Way')
@@ -42,8 +42,8 @@ test('real Owner edits, resumes and reviews multi-location proposals with confli
   }
   await page.setViewportSize({width:1440,height:1000})
   await page.reload()
-  await setup.getByRole('button',{name:'Review',exact:true}).click()
-  await expect(setup.getByText(/2 location proposals/)).toBeVisible()
+  await setup.getByRole('button',{name:'Review & finish',exact:true}).click()
+  await expect(setup.getByText(/2 locations · 0 team members · 0 services/)).toBeVisible()
   await setup.screenshot({path:`${captureRoot}/magnum-setup/review.png`})
   await page.evaluate(async () => {
     const business = (await (await fetch('/api/admin/context')).json()).businesses[0]
@@ -56,6 +56,6 @@ test('real Owner edits, resumes and reviews multi-location proposals with confli
   await expect(setup.getByRole('status')).toContainText('Another save changed')
   await setup.getByRole('button',{name:'Discard local edits and reload'}).click()
   await expect(setup.getByRole('status')).toHaveText('Saved setup loaded.')
-  await expect(setup.getByText(/2 location proposals/)).toBeVisible()
+  await expect(setup.getByText(/2 locations · 0 team members · 0 services/)).toBeVisible()
   await admin.logout()
 })

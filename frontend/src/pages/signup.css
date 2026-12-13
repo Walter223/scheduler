@@ -1,27 +1,53 @@
-.signup-page { padding: clamp(1rem, 4vw, 4rem) 1rem; color: #e9edf5; min-height: 80vh; }
-.signup-panel { max-width: 44rem; margin: auto; padding: clamp(1rem, 4vw, 2.5rem); background: #111722; border: 1px solid #344051; border-radius: 1rem; overflow-wrap: anywhere; }
-.signup-panel h1 { font-size: clamp(1.7rem, 4vw, 2.4rem); margin: .5rem 0 1rem; }
-.signup-panel h2, .signup-panel legend { font-size: 1.15rem; font-weight: 650; }
-.signup-panel p, .signup-panel small { color: #b9c4d4; line-height: 1.6; }
-.signup-eyebrow { color: #6adce6 !important; font-size: .75rem; letter-spacing: .1em; }
-.signup-panel fieldset { min-width: 0; border: 0; margin: 1.5rem 0; padding: 0; }
-.signup-panel label { display: grid; gap: .4rem; margin: 1rem 0; }
-.signup-panel input { box-sizing: border-box; width: 100%; min-width: 0; border: 1px solid #566479; border-radius: .4rem; padding: .7rem; background: #080e17; color: #f1f5fa; font: inherit; }
-.signup-panel button, .signup-panel a { font: inherit; color: #a4eef5; }
-.signup-panel button { width: auto; max-width: 100%; padding: .65rem 1rem; border: 1px solid #47747c; border-radius: .4rem; background: #18323d; cursor: pointer; }
-.signup-panel button:disabled { opacity: .6; cursor: wait; }
-.signup-panel :focus-visible { outline: 3px solid #a5a0ff; outline-offset: 3px; }
-.signup-panel dt { color: #aab6c8; margin-top: 1rem; font-size: .85rem; }
-.signup-panel dd { margin: .3rem 0; }
-.signup-panel footer, .signup-actions { display: flex; gap: 1rem; flex-wrap: wrap; margin-top: 1.5rem; }
-.signup-message { padding: .8rem; border: 1px solid #b99562; border-radius: .4rem; }
-.signup-panel { text-align: left; }
-.signup-panel h1, .signup-panel h2, .signup-panel legend { color: #e9edf5; }
-.signup-field-heading { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:1rem; }
-.signup-field-heading label { margin:0; }
-.signup-panel .field-help { min-width:0; max-width:100%; }
+.signup-panel {
+  max-width:46rem;
+  margin:clamp(28px, 6vh, 76px) auto 0;
+  padding:clamp(22px,4vw,44px);
+  background:#141d2d;
+  border:1px solid var(--line);
+  border-radius:20px;
+  box-shadow:0 24px 60px #02061140;
+}
+.signup-progress { display:flex; align-items:center; gap:12px; margin:0 0 28px; list-style:none; padding:0; }
+.signup-progress li { display:flex; gap:8px; align-items:center; color:var(--muted); font-size:14px; font-weight:550; }
+.signup-progress li:not(:last-child) { flex:1; }
+.signup-progress li:not(:last-child)::after { content:""; height:1px; flex:1; background:var(--line); }
+.signup-progress span { width:26px; height:26px; display:grid; place-items:center; border:1px solid var(--line); border-radius:50%; }
+.signup-progress li[aria-current], .signup-progress [data-done=true] { color:var(--accent); }
+.signup-progress [aria-current] span { color:#082034; background:var(--accent); }
+.signup-progress [data-done=true] span { border-color:currentColor; }
+.signup-panel h1 { color:var(--ink); font-size:clamp(26px, 3vw, 36px); line-height:1.12; letter-spacing:-.035em; margin:0; outline:none; }
+.signup-panel p, .signup-panel small, .signup-panel dt { color:var(--muted); }
+.signup-panel p { margin:12px 0 24px; }
+.signup-panel strong, .signup-panel legend { color:var(--ink); }
+.signup-panel fieldset { border:0; border-top:1px solid var(--line); margin:0 0 24px; padding:10px 0 0; }
+.signup-panel legend { padding:0 12px 0 0; font-weight:650; font-size:17px; }
+.signup-pair { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+.signup-panel label, .signup-panel .signup-field-heading { display:flex; align-items:center; gap:8px; font-size:14px; font-weight:550; min-height:30px; }
+.signup-panel .signup-field-heading { flex-wrap:wrap; }
+.signup-panel .signup-pair + .signup-field-heading { margin-top:14px; }
+.signup-panel input { margin-top:4px; width:100%; padding:10px 12px; background:#0c1421; border:1px solid #526380; border-radius:8px; color:var(--ink); font:inherit; }
+.signup-panel input::placeholder { color:#8493ab; }
+.signup-panel small { display:block; margin-top:6px; }
+.signup-panel .field-error { color:#ffb4b4; }
+.signup-panel [aria-invalid=true] { border-color:#ffb4b4; }
+.signup-panel button { font:inherit; font-size:15px; font-weight:600; padding:12px 20px; background:#1d2a40; color:var(--ink); border:1px solid #4b5c75; border-radius:9px; cursor:pointer; }
+.signup-panel button:hover { border-color:var(--accent); }
+.signup-panel button:disabled { opacity:.6; cursor:wait; }
+.signup-actions, .account-choices { display:flex; align-items:center; flex-wrap:wrap; gap:12px; }
+.signup-panel .signup-footnote { font-size:14px; margin:24px 0 0; padding-top:16px; border-top:1px solid var(--line); }
+.signup-panel dl { display:grid; grid-template-columns:2fr 3fr; gap:12px; margin:24px 0; }
+.signup-panel dd { margin:0; font-weight:600; }
+.signup-panel .signup-message { padding:12px; border-left:3px solid #ffb4b4; background:#30212a; color:#ffd2d2; }
 .signup-panel .field-help[open] { flex:1 1 100%; }
-.signup-panel .field-help summary { cursor:pointer; display:inline-block; border:1px solid #566479; border-radius:50%; width:28px; line-height:28px; text-align:center; color:#a4eef5; }
-.signup-panel .field-help [role=note] { margin:8px 0; padding:12px; border:1px solid #566479; border-radius:6px; overflow-wrap:anywhere; }
-.signup-panel .field-help button { display:block; margin-top:8px; }
-.signup-panel > button { margin:8px; }
+.signup-panel .field-help summary { cursor:pointer; display:grid; place-items:center; list-style:none; border:1px solid #566479; border-radius:50%; width:26px; height:26px; color:var(--accent); }
+.signup-panel .field-help [role=note] { margin:8px 0; padding:12px; border:1px solid #566479; border-radius:6px; }
+.signup-panel .field-help button { display:block; margin-top:8px; padding:6px 10px; }
+@media (max-width:660px) {
+  .signup-panel { padding:18px; border-radius:14px; }
+  .signup-panel .signup-progress, .signup-progress li { gap:5px; font-size:12px; }
+  .signup-progress span { width:21px; height:21px; }
+  .signup-pair { grid-template-columns:1fr; gap:12px; }
+  .account-choices button, .signup-panel .owner-primary { width:100%; }
+  .signup-panel dl { grid-template-columns:1fr; gap:2px; }
+  .signup-panel dd { margin-bottom:10px; }
+}

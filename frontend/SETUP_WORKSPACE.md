@@ -1,5 +1,36 @@
 # Owner Setup workspace — 7A-3
 
+## UX-E Owner workspace
+
+After [signup and ordinary sign-in](SIGNUP.md), select the company in Admin and
+choose **Resume Setup**. Only a confirmed missing draft offers **Begin setup**.
+An unavailable service offers a retry. The business selector lists authorized
+Owner workspaces. Changing companies leaves the current draft, so save first.
+
+| Step | Owner action | What is saved |
+|---|---|---|
+| Your business | Check the provisioned shop and choose Save and continue. | Its existing ID stays attached. No second shop is created. |
+| Locations | Check where customers are served, enter the address and verify local time. | Proposed details and any mobile planning settings. |
+| Your team | Plan assignments, expand optional management settings or continue solo. | Proposed people or an empty team. No invitations or access grants. |
+| Services & pricing | Add vehicle categories, service cards, durations and prices. Expand shop overrides if needed. | Draft pricing and availability. An empty catalog can be saved for later. |
+| Branding | Enter public contact details, choose a style and set colors. Suggested colors fill blanks only. | An unpublished preview with optional copy. |
+| Review & finish | Inspect the plan, use the section edit buttons, confirm review and then finish. | A read-only plan. Finishing does not publish a website or enable booking. |
+
+The order follows Phoenix transitions. Back and step buttons preserve local inputs
+in the same workspace. Save draft writes the entire proposal at the current
+checkpoint. Save and continue advances after server acceptance. On a different
+step, Continue setup navigates back to the required checkpoint without writing.
+An explicit conflict reload keeps the section being viewed. A new visit or page
+reload resumes at the saved checkpoint. The optional guided assistant is collapsed
+until requested. Save other sections before approving a proposal that reloads the plan.
+
+The real registration test extends the existing disposable Owner journey through
+resume, review and cross-tenant denial. It independently checks the database for
+one initial shop, one Owner, the expected draft and audit revisions, and absence
+of operational records. Captures use `MAGNUM_SCREENSHOT_ARCHIVE` or the local
+`~/projects/Magnum-Screenshots/ux-e-onboarding/<run>/` convention, with isolated
+CI output when no archive is configured. Each named state has 1440, 768 and 390 px variants.
+
 ## UX-D service cards checkpoint
 
 Services now use compact repeatable cards with Add service, named Edit/Remove

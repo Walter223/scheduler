@@ -17,7 +17,7 @@ test('visiting and keyboard navigation never save or complete a stage',()=>{
  const d={state:'locations',proposal:{employees:[]}}
  let selected=''
  render(<OnboardingNavigation draft={d} selected="Locations" onSelect={s=>{selected=s}} />)
- fireEvent.click(screen.getByRole('button',{name:'Review'}))
+ fireEvent.click(screen.getByRole('button',{name:'Review & finish'}))
  expect(selected).toBe('Review');expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('17')
  expect(screen.getByText('Next: Locations')).toBeTruthy()
 })

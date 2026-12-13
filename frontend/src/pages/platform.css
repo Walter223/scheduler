@@ -1,17 +1,47 @@
-.platform-page { box-sizing:border-box; min-height:100dvh; padding:clamp(20px,5vw,70px); background:#10151f; color:#edf1f8; text-align:left; overflow-wrap:anywhere; }
-.platform-page header { display:flex; gap:24px; justify-content:space-between; align-items:center; flex-wrap:wrap; }
-.platform-page a { color:#83dfeb; }
-.platform-wordmark { font-size:24px; letter-spacing:.06em; text-decoration:none; font-weight:700; }
-.platform-wordmark span { display:block; font-size:11px; letter-spacing:.12em; color:#aab7cb; }
-.platform-page section { max-width:1100px; margin:clamp(40px,7vw,100px) auto; }
-.platform-page h1 { color:#edf1f8; max-width:20ch; font-size:clamp(32px,4.5vw,64px); line-height:1.12; margin:20px 0; }
-.platform-page h2 { color:#edf1f8; font-size:21px; }
-.platform-page p { max-width:65ch; line-height:1.65; color:#bac7d9; }
-.platform-kicker { font-size:12px; letter-spacing:.12em; }
-.platform-actions { display:flex; gap:16px; flex-wrap:wrap; margin-top:28px; }
-.platform-actions a { border:1px solid #547382; border-radius:7px; padding:12px 20px; text-decoration:none; background:#19313c; }
-.platform-page .platform-stages { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr)); gap:28px; }
-.platform-stages article { padding:20px; border:1px solid #344056; border-radius:9px; }
-.platform-page :focus-visible { outline:3px solid #c1b5fb; outline-offset:4px; }
-.platform-setup .admin-content { max-width:1100px; margin:auto; }
-.platform-setup .admin-header > div { min-width:0; overflow-wrap:anywhere; }
+.owner-entry {
+  --ink:#f2f7ff;
+  --muted:#afbed4;
+  --line:#304059;
+  --accent:#7ae6ef;
+  min-height:100dvh;
+  padding:0 max(5vw, (100vw - 1140px) / 2) 40px;
+  background:radial-gradient(ellipse at 74% 10%, #17263d, transparent 65%), #0c121e;
+  color:var(--ink);
+  font: 16px/1.55 system-ui, sans-serif;
+  text-align:left;
+  overflow-wrap:anywhere;
+  color-scheme:dark;
+}
+.owner-entry, .owner-entry * { box-sizing:border-box; min-width:0; }
+.owner-entry :focus-visible { outline:3px solid #c1b5fb; outline-offset:4px; }
+.owner-entry a { color:var(--accent); text-underline-offset:4px; }
+.owner-header, .owner-header a, .owner-entry .owner-primary { display:flex; align-items:center; gap:10px; }
+.owner-header { justify-content:space-between; border-bottom:1px solid var(--line); padding:24px 0; font-size:14px; font-weight:600; }
+.owner-header a { text-decoration:none; color:var(--ink); }
+.owner-header .owner-mark { font-weight:850; font-size:18px; letter-spacing:.115em; font-style:italic; }
+.owner-mark svg, .owner-header a:hover { color:var(--accent); }
+.owner-entry .owner-kicker { font-weight:700; font-size:12px; color:var(--accent); letter-spacing:.14em; text-transform:uppercase; margin:0; }
+.owner-entry .owner-primary { width:fit-content; justify-content:center; padding:13px 21px; background:var(--accent); border:1px solid transparent; border-radius:9px; color:#09202b; font-size:15px; font-weight:700; text-decoration:none; }
+.owner-entry .owner-primary:hover:not(:disabled) { background:#abf5ff; }
+.platform-intro { display:grid; grid-template-columns:1fr 1fr; align-items:center; padding:clamp(38px, 7vw, 100px) 0; gap:16px; }
+.platform-intro h1 { color:var(--ink); margin:16px 0; letter-spacing:-.055em; font-size:clamp(36px, 4.7vw, 66px); line-height:1.05; }
+.platform-intro h1 em { color:var(--accent); font-style:normal; }
+.platform-intro p { max-width:41ch; color:var(--muted); margin:0 0 28px; font-size:clamp(16px, 1.45vw, 19px); }
+.platform-intro .studio { width:100%; }
+.platform-stages { display:grid; grid-template-columns:repeat(3,1fr); gap:32px; padding:32px 0; list-style:none; border-block:1px solid var(--line); margin:0; }
+.platform-stages li { counter-increment:step; }
+.platform-stages h2::before { content:counter(step, decimal-leading-zero); color:var(--accent); font:600 13px/1 monospace; margin-right:12px; }
+.platform-stages h2 { margin:0 0 6px; font-size:18px; color:var(--ink); }
+.platform-stages p, .platform-page footer { font-size:14px; color:var(--muted); margin:0; }
+.platform-page footer { padding-top:24px; }
+@media (max-width:800px) {
+  .platform-stages { gap:18px; }
+  .platform-stages h2 { font-size:16px; }
+}
+@media (max-width:680px) {
+  .owner-header { padding:16px 0; }
+  .platform-intro, .platform-stages { grid-template-columns:1fr; }
+  .platform-intro { padding-bottom:12px; }
+  .platform-intro .studio { max-width:340px; margin:auto; }
+  .platform-stages { padding:22px 0; }
+}

@@ -53,7 +53,7 @@ test('Services saves only catalog proposals and resumes the server response',asy
     return Response.json({data:stored})
   }))
   const view=render(<SetupWorkspace businessId={1}/>);await screen.findByText('Saved setup loaded.')
-  fireEvent.click(screen.getByRole('button',{name:'Services'}))
+  fireEvent.click(screen.getByRole('button',{name:'Services & pricing'}))
   expect(screen.getByText(/Configuration is deferred/)).toBeTruthy()
   fireEvent.click(screen.getByRole('button',{name:'Add vehicle category'}))
   fireEvent.change(screen.getByLabelText('Category 1 name'),{target:{value:'Custom car'}})
@@ -64,6 +64,67 @@ test('Services saves only catalog proposals and resumes the server response',asy
   await screen.findByText('Saved to this business.')
   expect(JSON.parse(body).proposal.services[0].prices[0].price_cents).toBe(10525)
   view.unmount();render(<SetupWorkspace businessId={1}/>);await screen.findByText('Saved setup loaded.')
-  fireEvent.click(screen.getByRole('button',{name:'Services'}))
+  fireEvent.click(screen.getByRole('button',{name:'Services & pricing'}))
   expect(screen.getByLabelText('Custom car price (USD)')).toHaveProperty('value','105.25')
+})
+
+test('load failure offers retry only, and Begin setup requires a confirmed missing draft', async () => {
+  let resolve!: (response: Response) => void
+  vi.stubGlobal('fetch', vi.fn().mockImplementationOnce(() => new Promise<Response>(done => {resolve = done}))
+    .mockResolvedValueOnce(new Response(null,{status:404})))
+  render(<SetupWorkspace businessId={1} />)
+  expect(screen.getByRole('status').textContent).toContain('Loading')
+  expect(screen.queryByRole('button')).toBeNull()
+  resolve(new Response(null,{status:503}))
+  await screen.findByText(/could not be loaded/)
+  expect(screen.queryByRole('button',{name:'Begin setup'})).toBeNull()
+  fireEvent.click(screen.getByRole('button',{name:'Retry loading'}))
+  await screen.findByRole('button',{name:'Begin setup'})
+})
+
+test('solo step advances once, stays locked during save, and retries the same checkpoint after interruption', async () => {
+  const staff = {...draft,state:'employees',revision:2}
+  const bodies: string[] = []
+  let interrupt!: () => void
+  vi.stubGlobal('fetch',vi.fn(async (url:string, opts?:RequestInit) => {
+    if (url === '/api/me') return Response.json({authenticated:true,csrf_token:'masked'})
+    if (opts?.method === 'PUT') {
+      bodies.push(String(opts.body))
+      if (bodies.length === 1) return new Promise<Response>((_,reject)=>{interrupt=()=>reject(Error('offline'))})
+      return Response.json({data:{...staff,revision:3,state:'services_pricing'}})
+    }
+    return Response.json({data:staff})
+  }))
+  render(<SetupWorkspace businessId={1}/>)
+  const advance = await screen.findByRole('button',{name:'Continue without a team'})
+  fireEvent.click(advance)
+  fireEvent.click(advance)
+  await waitFor(() => expect(bodies).toHaveLength(1))
+  expect(advance).toHaveProperty('disabled',true)
+  expect(screen.getByRole('button',{name:'Review & finish'})).toHaveProperty('disabled',true)
+  interrupt()
+  fireEvent.click(await screen.findByRole('button',{name:'Retry identical save'}))
+  await screen.findByText('Skipped · no team planned')
+  expect(bodies).toHaveLength(2)
+  expect(bodies[1]).toBe(bodies[0])
+  expect(JSON.parse(bodies[0])).toMatchObject({state:'services_pricing',revision:2,proposal:{employees:[]}})
+  expect(document.activeElement).toBe(screen.getByRole('region',{name:'Services & pricing'}))
+  expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('50')
+})
+
+test('unsaved edits survive step navigation and a rejected session clears the whole plan', async () => {
+  vi.stubGlobal('fetch',vi.fn(async (url:string) => url === '/api/me'
+    ? new Response(null,{status:401}) : Response.json({data:{...draft,state:'locations'}})))
+  render(<SetupWorkspace businessId={1}/>)
+  const address = await screen.findByLabelText('Shop address')
+  fireEvent.change(address,{target:{value:'Unsaved Fictional Road'}})
+  fireEvent.click(screen.getByRole('button',{name:'Review & finish'}))
+  expect(screen.getByText(/Unsaved Fictional Road/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button',{name:'Edit locations'}))
+  expect(screen.getByLabelText('Shop address')).toHaveProperty('value','Unsaved Fictional Road')
+  fireEvent.click(screen.getByRole('button',{name:'Save draft'}))
+  await screen.findByText(/Setup access is no longer available/)
+  expect(screen.queryByRole('progressbar')).toBeNull()
+  expect(screen.queryByDisplayValue('Unsaved Fictional Road')).toBeNull()
+  expect(screen.queryByRole('button',{name:'Begin setup'})).toBeNull()
 })
