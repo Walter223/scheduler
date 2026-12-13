@@ -264,16 +264,19 @@ defmodule SchedulerApi.QAE2E do
 
     draft = Repo.get_by!(SchedulerApi.BusinessOnboarding.Draft, business_id: business.id)
     assert!(draft.state == "completed" and draft.revision == 8, "review and explicit save")
-    [location] = draft.proposal["locations"]
+    [location, coast] = draft.proposal["locations"]
     [person] = draft.proposal["employees"]
     [service] = draft.proposal["services"]
     [category] = draft.proposal["catalog"]["vehicle_categories"]
 
     assert!(
-      shop.name == "Initial shop" and location["existing_shop_id"] == shop.id and
-        location["address"] == "141 Fictional Drive, Denver" and
-        location["timezone"] == "America/Denver" and location["operating_model"] == "in_shop",
-      "first shop and proposed address"
+      shop.name == "Initial shop" and shop.timezone == "America/New_York" and
+        location["existing_shop_id"] == shop.id and
+        location["address"] == "141 Fictional Drive, Phoenix" and
+        location["timezone"] == "America/Phoenix" and location["operating_model"] == "in_shop" and
+        coast["name"] == "Coast studio" and coast["timezone"] == "America/Los_Angeles" and
+        is_nil(coast["existing_shop_id"]) and coast["key"] != location["key"],
+      "one operational New York shop, independent proposed addresses and timezones"
     )
 
     assert!(

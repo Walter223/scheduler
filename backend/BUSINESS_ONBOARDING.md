@@ -145,7 +145,11 @@ A manager classification holding an Employee request remains management-classifi
 future compensation privacy must enforce persisted classification/history as usual.
 
 Existing/proposed locations share stable draft keys; rename/reorder does not alter
-staff references. Deleting a referenced location or removing an assignment while
+staff references. Assignments must reference complete effective locations in the
+same proposal, including a valid address and any required mobile planning fields.
+An incomplete location may still be saved for later without an assignment. Older
+drafts with such assignments remain readable. Complete the location or explicitly
+clear its dependents before saving again. Deleting a referenced location or removing an assignment while
 retaining scoped requests fails validation until references are explicitly cleared
 or reassigned. Nothing cascades into actual employment, jobs, schedules or RBAC.
 

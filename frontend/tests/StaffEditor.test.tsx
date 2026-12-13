@@ -8,6 +8,7 @@ function Editor(){const [staff,setStaff]=useState<StaffProposal[]>([]);return <S
 test('zero staff, independent classification and explicit shop-scoped access',()=>{
   render(<Editor/>);expect(screen.getByText(/Working solo/)).toBeTruthy()
   fireEvent.click(screen.getByRole('button',{name:'Add proposed employee'}))
+  expect(document.activeElement).toBe(screen.getByLabelText('Full name'))
   fireEvent.change(screen.getByLabelText('Full name'),{target:{value:'Fictional Manager'}})
   fireEvent.change(screen.getByLabelText('Employment classification'),{target:{value:'business_manager'}})
   fireEvent.click(screen.getByText(/Management & account access/))

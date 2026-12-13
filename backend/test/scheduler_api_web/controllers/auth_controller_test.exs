@@ -428,9 +428,11 @@ defmodule SchedulerApiWeb.AuthControllerTest do
     {:ok, hash} = Credential.hash(params["state"])
     assert Repo.get_by!(LoginTransaction, state_hash: hash).purpose == :signup
 
-    assert "America/Denver" in json_response(get(build_conn(), "/auth/signup/timezones"), 200)[
-             "timezones"
-           ]
+    zones = json_response(get(build_conn(), "/auth/signup/timezones"), 200)["timezones"]
+
+    for zone <- ~w(America/Denver America/Phoenix America/New_York America/Los_Angeles Asia/Tokyo) do
+      assert zone in zones
+    end
 
     normal =
       get(build_conn(), "/auth/login")

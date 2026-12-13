@@ -16,6 +16,7 @@ export default function OnboardingNavigation({ draft, selected, onSelect, disabl
     : draft.state === 'ready_to_publish' && progress.active === 'Review'
       ? 'Finish setup review'
       : stepLabels[progress.active]
+  const checkpoint = selected === progress.active ? 'Next' : 'Resume at'
   const status = { complete: 'Completed', skipped: 'Skipped · no team planned', current: 'Next required', incomplete: 'Incomplete' }
 
   return <aside className="onboarding-navigation" aria-label="Your setup plan">
@@ -27,7 +28,7 @@ export default function OnboardingNavigation({ draft, selected, onSelect, disabl
       aria-valuenow={progress.percent} aria-valuetext={`${progress.resolved} of 6 steps accounted for in your private draft`}
       className="onboarding-track"><span style={{ width: `${progress.percent}%` }} /></div>
     <p aria-live="polite" aria-atomic="true" className="onboarding-announcement">
-      {progress.finished ? 'Setup review is saved. Your website is not published.' : `Next: ${resume}`}
+      {progress.finished ? 'Setup review is saved. Your website is not published.' : `${checkpoint}: ${resume}`}
     </p>
     <nav aria-label="Setup steps"><ol>
       {progress.steps.map((step, index) => <li key={step.name} data-status={step.status}>

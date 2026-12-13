@@ -4,11 +4,16 @@ export type Defaults = {timezone?:string;operating_model?:string;mobile?:Mobile}
 export type LocationErrors = Record<string,string>
 export function locationErrors(locations:Location[],defaults:Defaults,zones:string[],complete:boolean):LocationErrors{
  const errors:LocationErrors={}
+ if(defaults.timezone && zones.length && !zones.includes(defaults.timezone)) {
+  errors.sharedZone='Choose a supported shared timezone or clear this optional setting.'
+ }
  for(const l of locations){
-  const zone=l.timezone||defaults.timezone||'',model=l.operating_model||defaults.operating_model
+  const zone=l.timezone??defaults.timezone??'',model=l.operating_model||defaults.operating_model
   const mobile={...defaults.mobile,...l.mobile}
   const put=(field:string,message:string)=>{errors[`${l.key}-${field}`]=message}
   if(!l.name.trim())put('name','Give this location a name.')
+  else if(new TextEncoder().encode(l.name).length>255)put('name','Shorten this location name.')
+  if(l.address && (!l.address.trim() || new TextEncoder().encode(l.address).length>1000))put('address','Enter a valid, shorter address.')
   if(!zone || zones.length>0&&!zones.includes(zone))put('timezone','Choose a supported timezone from the suggestions.')
   if(!['in_shop','mobile','both'].includes(model||''))put('operating_model','Choose how customers receive services.')
   if(complete&&!l.address?.trim())put('address',model==='mobile'?'Enter the address your team will leave from.':'Enter the shop address.')
@@ -26,4 +31,14 @@ export function locationErrors(locations:Location[],defaults:Defaults,zones:stri
 export function cleanLocationInputs<T extends {locations:Location[];defaults:Defaults}>(proposal:T):T {
  const clean=(mobile:Mobile):Mobile=>({...mobile,...(mobile.service_areas?{service_areas:mobile.service_areas.map(s=>s.trim()).filter(Boolean)}:{})})
  return {...proposal,defaults:{...proposal.defaults,...(proposal.defaults.mobile?{mobile:clean(proposal.defaults.mobile)}:{})},locations:proposal.locations.map(l=>({...l,...(l.mobile?{mobile:clean(l.mobile)}:{})}))}
+}
+
+// Calculate against the full list so mobile dispatch references resolve by key.
+export function assignableLocations(locations:Location[], defaults:Defaults, zones:string[], shops:{id:number}[]) {
+  const errors = locationErrors(locations, defaults, zones, true)
+  const incomplete = new Set(Object.keys(errors).map(key=>key.slice(0,key.lastIndexOf('-'))))
+  return locations.filter(location => {
+    if (!location.key || (location.existing_shop_id !== undefined && !shops.some(s=>s.id===location.existing_shop_id))) return false
+    return !incomplete.has(location.key)
+  })
 }

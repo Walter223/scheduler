@@ -3,10 +3,11 @@ import OwnerHeader from '../components/OwnerHeader'
 import './platform.css'
 import './signup.css'
 import FieldHelp from '../components/FieldHelp'
+import { useTimezones } from '../components/useTimezones'
 import TimezonePicker from '../components/TimezonePicker'
 
 type Details = { business: { name: string; slug: string }; shop: { name: string; slug: string; timezone: string } }
-const empty: Details = { business: { name: '', slug: '' }, shop: { name: '', slug: 'main', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Etc/UTC' } }
+const empty: Details = { business: { name: '', slug: '' }, shop: { name: '', slug: 'main', timezone: '' } }
 function identifier(name:string){return name.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,255).replace(/-$/,'')}
 const messages: Record<number, string> = {
   403: 'Verification expired or could not be confirmed. Start verification again.',
@@ -24,7 +25,9 @@ export default function SignupPage() {
   const [busy, setBusy] = useState(false)
   const title = useRef<HTMLHeadingElement>(null)
   const form = useRef<HTMLFormElement>(null)
-  const [zones, setZones] = useState<string[]>([])
+  const catalog = useTimezones(phase === 'form' || phase === 'review' || phase === 'uncertain')
+  const {zones} = catalog
+  const [zoneEdited, setZoneEdited] = useState(false)
   const [checked, setChecked] = useState(false)
   const businessEdited = useRef(false), shopEdited = useRef(false)
   const failedAttempt = useRef(new URLSearchParams(window.location.search).has('auth_error'))
@@ -98,7 +101,8 @@ export default function SignupPage() {
   }
   const validAddress = /^[a-z0-9]+(-[a-z0-9]+)*$/
   const addressHint = 'Use lowercase letters or numbers with single hyphens between words.'
-  const { business, shop } = details
+  const { business } = details
+  const shop = zoneEdited ? details.shop : {...details.shop, timezone:catalog.suggested}
   const errors = {
     business: !business.name.trim() && 'Enter your business name.',
     businessUrl: !validAddress.test(business.slug) && addressHint,
@@ -124,6 +128,9 @@ export default function SignupPage() {
       requestAnimationFrame(() => form.current?.querySelector<HTMLInputElement>('[aria-invalid=true]')?.focus())
       return
     }
+    // Freeze the exact reviewed identifier, including a suggested zone.
+    setZoneEdited(true)
+    setDetails({business, shop})
     setPhase('review')
   }
 
@@ -187,8 +194,8 @@ export default function SignupPage() {
               {feedback('shopUrl')}
             </div>
           </div>
-          <TimezonePicker value={shop.timezone} error={checked && errors.timezone || undefined} onZones={setZones}
-            onChange={timezone => setDetails({...details, shop: {...shop, timezone}})} />
+          <TimezonePicker value={shop.timezone} error={checked && errors.timezone || undefined} catalog={catalog}
+            onChange={timezone => { setZoneEdited(true); setDetails({...details, shop: {...shop, timezone}}) }} />
         </fieldset>
         <button className="owner-primary" type="submit">Review business <span aria-hidden="true">→</span></button>
       </form>}
