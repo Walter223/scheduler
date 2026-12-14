@@ -28,6 +28,11 @@ defmodule SchedulerApiWeb.BusinessOnboardingController do
 
     case result do
       {:ok, data} ->
+        data =
+          if action in [:get, :start, :update],
+            do: Map.put(data, "address_lookup_enabled", SchedulerApi.Places.enabled?()),
+            else: data
+
         json(conn, %{data: data})
 
       {:error, reason} ->

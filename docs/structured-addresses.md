@@ -42,15 +42,17 @@ Inactive purposes are retained inside the private plan. A future publication
 gate must explicitly validate and project only the approved shop address.
 Neither legacy text nor a dispatch base is a public fallback.
 
-## Future Google Places boundary
+## Optional Google Places lookup in Owner Setup
 
-[AddressFields](../frontend/src/components/AddressFields.tsx) is controlled.
-Keep the manual path available when lookup is disabled, unavailable, cancelled
-or inconclusive. A future adapter can suggest and resolve a user-selected result
-outside this component, map permitted components to the [address value](../frontend/src/utils/address.ts),
-pass them through `addressFromFields` and let the user review and correct the
-result before saving through the same APIs. Keep the unit unless explicitly
-replaced. Bind results to the original tenant, location and purpose and discard
-late results. Never include provider payloads, IDs, keys, coordinates or session
-tokens in address writes. Review provider terms, retention and attribution
-before enabling storage. No third-party lookup is enabled or planned for HR.
+Shop and private dispatch addresses each offer an explicit **Search with Google Maps** action when Phoenix enables lookup. The Owner selects a country first. Opening the search explains that Google receives the typed search text. Selecting a suggestion fills available street components and preserves the manually entered unit. Review and correct the fields, then use the existing draft Save action. Closing search, missing credentials, no result, rate limits and upstream outages all leave the manual fields usable. Employee HR addresses always use manual entry.
+
+The session-authenticated, CSRF-protected Phoenix POST at `/api/admin/businesses/:business_id/onboarding/address-lookup` checks the current Owner permission. Autocomplete restricts results to streets and premises in the chosen country and requests only prediction ID and label. Details requests only address components and attribution information. A signed short-lived selection ties the ID to the business, actor, country and search session. Details with a different country or additional attribution requirements fall back to manual entry. The Google Maps logo is bundled from the official attribution assets. Search and selection are transient. Only the existing allowlisted address fields enter a draft.
+
+### Deployment review before enabling
+
+Google restricts storage of Places content. Its Autocomplete exception concerns a known street address that the end user could accurately have entered and selected for their specific transaction. It does not extend to the prediction list or general POI searches. Confirm whether your applicable agreement covers retained onboarding drafts, history and any subsequent reuse before enabling lookup. Publication and future reuse need a separate review. EEA billing addresses can have different terms. Provide publicly accessible terms and privacy disclosures covering Google, including transfer of private dispatch search text. Leave lookup disabled wherever these conditions are unresolved. [Places policies, address exception and attribution](https://developers.google.com/maps/documentation/places/web-service/policies)
+
+1. In a dedicated Google Cloud project, enable billing and **Places API (New)**. Create a server key restricted to that API and the backend's known public egress IPs. Keep development and production credentials separate. Configure low Google Cloud quotas and billing alerts. Budget alerts alone do not cap charges. Review session pricing, including abandoned searches. [API security](https://developers.google.com/maps/api-security-best-practices) · [Session pricing](https://developers.google.com/maps/documentation/places/web-service/session-pricing)
+2. After the retention review, inject `MAGNUM_PLACES_SERVER_KEY` via the Phoenix process's secret environment and set `MAGNUM_PLACES_SETUP_ENABLED=true` at startup. Keep secrets out of Vite, source files, shell history and client logs. Disable request-body, outgoing header and URL-query capture in proxies and APM. Magnum uses POST bodies for user input, suppresses controller parameter logging, sets bounded timeouts and limits lookups to 40 per actor and 400 total per minute per Phoenix node. Use provider quotas or a shared limit when scaling out.
+3. For a separately authorized live check, use a disposable Owner and a known street address in each supported country. Confirm suggestions, keyboard selection, preservation of a unit and editable partial results. Save, reload and verify the appropriate shop or dispatch field. Verify HR has no search action. Check provider quota metrics and safe fallback with the feature off. Tests use an in-process fictional provider and require no Google credentials.
+4. Autocomplete and Details use a fresh UUID per search session and the same project key; selecting or closing ends the browser session. Keep field masks restricted when extending this feature. [Autocomplete](https://developers.google.com/maps/documentation/places/web-service/place-autocomplete) · [Place Details](https://developers.google.com/maps/documentation/places/web-service/place-details) · [Session tokens](https://developers.google.com/maps/documentation/places/web-service/using-session-tokens)

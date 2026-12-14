@@ -3,7 +3,11 @@ import { addressFromFields, addressLimits, countries, postalRules, regionLabel }
 import type { Address, AddressField, CountryCode } from '../utils/address'
 import './address-fields.css'
 
+import PlaceSearch from './PlaceSearch'
+import type {Lookup} from './PlaceSearch'
+
 type Props = {
+  lookup?: Lookup
   legend: string
   hint: string
   value: Address
@@ -11,7 +15,7 @@ type Props = {
   error: (field: AddressField) => string | undefined
 }
 
-export default function AddressFields({ legend, hint, value, onChange, error }: Props) {
+export default function AddressFields({ legend, hint, value, onChange, error, lookup }: Props) {
   const id = useId()
   const country = value.country_code
   const postal = postalRules[country]
@@ -38,6 +42,11 @@ export default function AddressFields({ legend, hint, value, onChange, error }: 
   return <fieldset className="address-fields" aria-describedby={id + 'hint'}>
     <legend>{legend}</legend>
     <p id={id + 'hint'}>{hint}</p>
+    {lookup && <PlaceSearch key={JSON.stringify([lookup.path,value])} lookup={lookup} country={country}
+      onApply={address => {
+        onChange(addressFromFields({...value,...address,address_line2:value.address_line2}))
+        requestAnimationFrame(() => document.getElementById(id + 'address_line1')?.focus())
+      }} />}
     <div className="address-grid">
       <div className="address-country">
         <label htmlFor={id + 'country'}>Country</label>

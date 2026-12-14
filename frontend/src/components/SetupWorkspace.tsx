@@ -15,7 +15,7 @@ import { useTimezones } from './useTimezones'
 import {assignableLocations,locationErrors,cleanLocationInputs,legacyAddressOnly} from './locationDraft'
 import type {Location,Defaults,LocationErrors} from './LocationEditor'
 type Proposal = { locations: Location[]; defaults: Defaults; employees: StaffProposal[]; services: ServiceDraft[]; catalog: CatalogDraft; branding: Record<string, unknown> }
-type Draft = { revision: number; schema_version: number; state: string; proposal: Proposal; applied: {shops: {id: number; name: string; timezone: string}[]} }
+type Draft = { address_lookup_enabled?: boolean; revision: number; schema_version: number; state: string; proposal: Proposal; applied: {shops: {id: number; name: string; timezone: string}[]} }
 const states:readonly string[] = onboardingStates
 // Legacy proposals are only adapted in memory. Missing description/shop scope must
 // be explicitly completed; no catalog/domain record or stored receipt is rewritten.
@@ -306,7 +306,7 @@ export default function SetupWorkspace({ businessId }: { businessId: number }) {
           })}</ul>
           <p>You can add more locations in the next step. Saving won’t create a second shop.</p>
         </>}
-        {tab === 'Locations' && <LocationEditor locations={proposal.locations} defaults={proposal.defaults} shops={draft.applied.shops}
+        {tab === 'Locations' && <LocationEditor lookup={draft.address_lookup_enabled && !locked ? {path:path + '/address-lookup', denied} : undefined} locations={proposal.locations} defaults={proposal.defaults} shops={draft.applied.shops}
           disabled={locked} errors={errors} catalog={catalog} referencedBy={key=>locationReferences(proposal,key)}
           onChange={locations => { setErrors({}); edit({...proposal, locations}) }}
           onDefaults={defaults => { setErrors({}); edit({...proposal, defaults}) }} />}

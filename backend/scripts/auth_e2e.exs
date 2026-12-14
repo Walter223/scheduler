@@ -30,6 +30,8 @@ if command == "server" do
     local_http: true
   }
 
+  Application.put_env(:scheduler_api, :places_key, "fixture")
+  Application.put_env(:scheduler_api, :places_test_transport, adapter: SchedulerApi.PlacesFixture)
   Application.put_env(:scheduler_api, :oidc, provider)
 
   Application.put_env(:scheduler_api, :browser_auth, %{

@@ -2,11 +2,12 @@ import {useId,useRef,useEffect,useLayoutEffect} from 'react'
 import type {TimezoneCatalog} from './useTimezones'
 import TimezonePicker from './TimezonePicker'
 import './location-editor.css'
+import type {Lookup} from './PlaceSearch'
 import AddressFields from './AddressFields'
 import { legacyAddressOnly } from './locationDraft'
 import type {Location,Defaults,Mobile,LocationErrors} from './locationDraft'
 export type {Location,Defaults,Mobile,LocationErrors} from './locationDraft'
-export default function LocationEditor({locations,defaults,shops,disabled,errors,onChange,onDefaults,catalog,referencedBy}:{locations:Location[];defaults:Defaults;shops:{id:number;name:string;timezone:string}[];disabled:boolean;errors:LocationErrors;onChange:(l:Location[])=>void;onDefaults:(d:Defaults)=>void;catalog:TimezoneCatalog;referencedBy?:(key:string)=>string}){
+export default function LocationEditor({lookup,locations,defaults,shops,disabled,errors,onChange,onDefaults,catalog,referencedBy}:{lookup?:Lookup;locations:Location[];defaults:Defaults;shops:{id:number;name:string;timezone:string}[];disabled:boolean;errors:LocationErrors;onChange:(l:Location[])=>void;onDefaults:(d:Defaults)=>void;catalog:TimezoneCatalog;referencedBy?:(key:string)=>string}){
  const id=useId(),root=useRef<HTMLDivElement>(null)
  const focusAdded=useRef(false)
  useLayoutEffect(()=>{
@@ -48,7 +49,7 @@ export default function LocationEditor({locations,defaults,shops,disabled,errors
      const value = l[purpose]
      if (!active && !value) return null
      const legend = shop ? 'Shop address' : 'Private dispatch base'
-     const fields = <AddressFields key={purpose} legend={legend}
+     const fields = <AddressFields lookup={active ? lookup : undefined} key={purpose} legend={legend}
        hint={shop ? 'Where customers bring their vehicle. This draft is unpublished.' : 'Private location for mobile planning. Never shown to customers.'}
        value={value ?? { country_code: 'US' }}
        error={field => error(purpose + '.' + field)}

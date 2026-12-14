@@ -39,3 +39,8 @@
   .admin-shell .address-fields .address-grid > div { grid-column: 1 / -1; }
   .admin-shell .address-grid :is(input, select) { font-size: 16px; min-height: 44px; }
 }
+.admin-shell .places-search { margin-block: 10px; }
+.admin-shell .places-results { border: 1px solid var(--admin-border); border-radius: 8px; padding: 12px; margin-top: 8px; }
+.admin-shell .places-results ul { padding: 0; list-style: none; }
+.admin-shell .places-results li button { text-align: start; white-space: normal; overflow-wrap: anywhere; }
+.admin-shell .places-attribution { display: block; height: 18px; width: auto; margin: 10px 10px 5px; }

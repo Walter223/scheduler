@@ -1,5 +1,9 @@
 import Config
 
+if config_env() != :test and System.get_env("MAGNUM_PLACES_SETUP_ENABLED") == "true" do
+  config :scheduler_api, :places_key, System.get_env("MAGNUM_PLACES_SERVER_KEY")
+end
+
 # OIDC is opt-in. Never source identity configuration from browser/request data.
 config :oidcc, max_clock_skew: 0
 
