@@ -1,5 +1,8 @@
 """Pure launcher configuration tests; no real secrets or services."""
 import importlib.util
+from contextlib import nullcontext
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 from pathlib import Path
 import tempfile
 import unittest
@@ -54,7 +57,9 @@ class PreflightTest(unittest.TestCase):
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as directory:
             env={'MIX_ENV':'dev'}
-            with patch.object(module,'ROOT',Path(directory)), patch.object(module,'pending_versions',return_value=[1]), patch.object(module,'preflight',side_effect=[{'versions':[]},ValueError('backup failed')]), patch.object(module.subprocess,'run') as run:
+            with patch.object(module, 'import_module', return_value=SimpleNamespace(
+                    paused_backend_for_migration=nullcontext, require_migration_port_free=Mock())), \
+                 patch.object(module,'ROOT',Path(directory)), patch.object(module,'pending_versions',return_value=[1]), patch.object(module,'preflight',side_effect=[{'versions':[]},ValueError('backup failed')]), patch.object(module.subprocess,'run') as run:
                 with self.assertRaises(ValueError):module.migrate(env,'scheduler_api_dev')
                 run.assert_not_called()
 
@@ -66,13 +71,46 @@ class PreflightTest(unittest.TestCase):
             migrate.assert_not_called()
             start.assert_not_called()
 
-    def test_occupied_port_refuses_before_opt_in_migration(self):
-        from unittest.mock import patch, MagicMock
-        connection=MagicMock()
-        with patch.object(module.sys,'argv',['dev-backend.py','--migrate','--confirm-database','scheduler_api_dev']), patch.object(module,'environment',return_value={'MIX_ENV':'dev'}), patch.object(module.socket,'create_connection',return_value=connection), patch.object(module,'migrate') as migrate:
-            with self.assertRaisesRegex(ValueError,'occupied'):
-                module.main()
-            migrate.assert_not_called()
+    def test_migration_cli_needs_no_oidc_secret_and_never_starts_foreground_server(self):
+        args = ['dev-backend.py', '--migrate', '--confirm-database', 'scheduler_api_dev']
+        with patch.object(module.sys, 'argv', args), patch.dict(module.os.environ, {}, clear=True), \
+             patch.object(module, 'environment') as environment, \
+             patch.object(module, 'migrate') as migrate, patch.object(module.os, 'execvpe') as start:
+            module.main()
+        migrate.assert_called_once_with(
+            {'MIX_ENV': 'dev', 'MAGNUM_OIDC_ENABLED': 'false'}, 'scheduler_api_dev')
+        environment.assert_not_called()
+        start.assert_not_called()
+
+    def test_current_schema_does_not_pause_backend(self):
+        with patch.object(module, 'preflight', return_value={'versions': []}), \
+             patch.object(module, 'pending_versions', return_value=[]), \
+             patch.object(module, 'import_module') as lifecycle:
+            module.migrate({'MIX_ENV': 'dev'}, 'scheduler_api_dev')
+        lifecycle.assert_not_called()
+
+    def test_verified_backup_precedes_port_recheck_and_preservation_comparison(self):
+        with tempfile.TemporaryDirectory() as directory:
+            snapshot = {'users': {'count': 1}}
+            def verify(_env, backup=None, baseline=None):
+                if backup:
+                    backup.write_bytes(b'inert backup')
+                    return {'snapshot': snapshot}
+                self.assertTrue(baseline.is_file())
+                return {'snapshot': {'users': {'count': 0}}}
+
+            with patch.object(module, 'ROOT', Path(directory)), \
+                 patch.object(module, 'preflight', side_effect=verify), \
+                 patch.object(module, 'pending_versions', return_value=[]), \
+                 patch.object(module.subprocess, 'run', return_value=Mock(returncode=0)) as run:
+                def require_free():
+                    self.assertEqual(len(list(Path(directory).rglob('*.dump'))), 1)
+                    run.assert_not_called()
+
+                with self.assertRaisesRegex(ValueError, 'preservation check failed'):
+                    module.apply_migrations({'MIX_ENV': 'dev'}, require_free)
+                self.assertEqual(run.call_args.args[0], ['mix', 'ecto.migrate'])
+                self.assertEqual(len(list(Path(directory).rglob('*.sha256'))), 1)
 
     def test_read_only_preflight_strips_inherited_write_flags(self):
         from unittest.mock import patch, Mock
