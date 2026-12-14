@@ -82,6 +82,9 @@ defmodule SchedulerApi.QAE2E do
             log: false
           )
 
+        # The public booking journey needs an open date, including on Sunday CI runs.
+        date = if Date.day_of_week(date) == 7, do: Date.add(date, 1), else: date
+
         %{
           "business_id" => shop.business_id,
           "shop_id" => shop.id,
@@ -272,7 +275,20 @@ defmodule SchedulerApi.QAE2E do
     assert!(
       shop.name == "Initial shop" and shop.timezone == "America/New_York" and
         location["existing_shop_id"] == shop.id and
-        location["address"] == "141 Fictional Drive, Phoenix" and
+        location["shop_address"] == %{
+          "address_line1" => "141 Fictional Drive",
+          "city" => "Phoenix",
+          "region" => "AZ",
+          "postal_code" => "85004",
+          "country_code" => "US"
+        } and
+        coast["shop_address"] == %{
+          "address_line1" => "142 Fictional Drive",
+          "city" => "Los Angeles",
+          "region" => "CA",
+          "postal_code" => "90001",
+          "country_code" => "US"
+        } and
         location["timezone"] == "America/Phoenix" and location["operating_model"] == "in_shop" and
         coast["name"] == "Coast studio" and coast["timezone"] == "America/Los_Angeles" and
         is_nil(coast["existing_shop_id"]) and coast["key"] != location["key"],

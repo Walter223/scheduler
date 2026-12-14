@@ -10,8 +10,9 @@ import CatalogEditor, { CatalogReview } from './CatalogEditor'
 import type { CatalogDraft, ServiceDraft } from './CatalogEditor'
 import type { StaffProposal } from './StaffEditor'
 import LocationEditor from './LocationEditor'
+import { formatAddress } from '../utils/address'
 import { useTimezones } from './useTimezones'
-import {assignableLocations,locationErrors,cleanLocationInputs} from './locationDraft'
+import {assignableLocations,locationErrors,cleanLocationInputs,legacyAddressOnly} from './locationDraft'
 import type {Location,Defaults,LocationErrors} from './LocationEditor'
 type Proposal = { locations: Location[]; defaults: Defaults; employees: StaffProposal[]; services: ServiceDraft[]; catalog: CatalogDraft; branding: Record<string, unknown> }
 type Draft = { revision: number; schema_version: number; state: string; proposal: Proposal; applied: {shops: {id: number; name: string; timezone: string}[]} }
@@ -371,7 +372,12 @@ function SetupReview({proposal, confirmed, finished, dirty, onSelect, locked}: {
         const mode = l.operating_model || proposal.defaults.operating_model
         return <article key={l.key}>
           <strong>{l.name}</strong>
-          <p>{l.address || 'Address missing'} · {(l.timezone ?? proposal.defaults.timezone) || 'Timezone missing'} · {modes[mode || ''] || 'Choose how you work'}</p>
+          <p>{(l.timezone ?? proposal.defaults.timezone) || 'Timezone missing'} · {modes[mode || ''] || 'Choose how you work'}</p>
+          {l.address && <p>Original address (private) · {l.address}</p>}
+          {!legacyAddressOnly(l) && <>
+            {mode !== 'mobile' && <p>Shop address · {l.shop_address ? formatAddress(l.shop_address) : 'Address missing'}</p>}
+            {mode !== 'in_shop' && <p>Private dispatch base · {l.dispatch_address ? formatAddress(l.dispatch_address) : 'Address missing'}</p>}
+          </>}
           {mode !== 'in_shop' && <p>Areas: {mobile.service_areas?.join(', ') || 'Not specified'} · Starts at {mobile.dispatch_source === 'this_location' ? l.name : shop(mobile.dispatch_location_key)} · Travel time: {mobile.travel_buffer_minutes ?? '—'} min</p>}
         </article>
       })}

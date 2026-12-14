@@ -13,16 +13,16 @@ test('first shop stays linked; modes reveal supported mobile planning and preser
  expect(screen.queryByLabelText('Cities or service areas (one per line)')).toBeNull()
  fireEvent.click(screen.getByRole('radio',{name:/We travel/}))
  fireEvent.change(screen.getByLabelText('Cities or service areas (one per line)'),{target:{value:'Denver'}})
- expect(screen.getByLabelText('Dispatch / base address')).toBeTruthy()
+ expect(screen.getByRole('group',{name:'Private dispatch base'})).toBeTruthy()
  fireEvent.click(screen.getByRole('radio',{name:/At our shop/}));fireEvent.click(screen.getByRole('radio',{name:/We travel/}))
  expect(screen.getByLabelText('Cities or service areas (one per line)')).toHaveProperty('value','Denver')
  expect(screen.queryByRole('button',{name:/Remove planned location Original/})).toBeNull()
 })
 test('partial saves differ from required forward validation; zones come from the server catalog',()=>{
  expect(locationErrors([first],{},['America/Denver'],false)).toEqual({})
- expect(locationErrors([first],{},['America/Denver'],true)['shop-1-address']).toBeTruthy()
+ expect(locationErrors([first],{},['America/Denver'],true)['shop-1-shop_address.address_line1']).toBeTruthy()
  const errors=locationErrors([{...first,operating_model:'mobile',timezone:'Invalid/Zone',mobile:{travel_buffer_minutes:241}}],{},['America/Denver'],true)
- for(const field of ['timezone','address','areas','dispatch','buffer'])expect(errors['shop-1-'+field]).toBeTruthy()
+ for(const field of ['timezone','dispatch_address.address_line1','areas','dispatch','buffer'])expect(errors['shop-1-'+field]).toBeTruthy()
 })
 test('shared timezone applies only without a local override and an invalid default is actionable',()=>{
  const saved = {...first,timezone:'America/Phoenix'}
@@ -44,4 +44,17 @@ test('new location focuses on mount without stealing focus back from the timezon
  act(()=>next.focus())
  await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()))
  expect(document.activeElement).toBe(next)
+})
+
+test('switching models never converts a private base into a shop or overwrites a shop', () => {
+  render(<Show/>)
+  const street = () => screen.getByLabelText('Street address')
+  fireEvent.change(street(), { target: { value: 'Shop front' } })
+  fireEvent.click(screen.getByRole('radio', { name: /We travel/ }))
+  const base = screen.getByRole('group', { name: 'Private dispatch base' })
+  const input = base.querySelectorAll('input')[0]
+  expect(input.value).toBe('')
+  fireEvent.change(input, { target: { value: 'Private street' } })
+  fireEvent.click(screen.getByRole('radio', { name: /Both/ }))
+  expect(screen.getAllByLabelText('Street address').map(el => (el as HTMLInputElement).value)).toEqual(['Shop front', 'Private street'])
 })

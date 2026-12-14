@@ -79,7 +79,6 @@
 .admin-shell .setup-workspace summary { cursor:pointer; color:var(--admin-accent); font-size:14px; font-weight:550; padding:10px 0; }
 .admin-shell .setup-workspace .field-help summary { padding:0; }
 .admin-shell .setup-sheet .location-fields .signup-field-heading { margin:0 0 6px; }
-.admin-shell .setup-sheet .location-fields > div:first-child > label:has(input[autocomplete=street-address]) { line-height:28px; }
 .setup-helper > section { border-left:2px solid var(--admin-border); padding:12px 20px; }
 .setup-helper button { margin:12px 8px 0 0; }
 .admin-shell .setup-sheet > fieldset { margin:0; padding:0; border:0; }

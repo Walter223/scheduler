@@ -46,6 +46,70 @@ defmodule SchedulerApiWeb.EmployeeWriteControllerTest do
       starts_on: "2026-01-01"
     }
 
+  test "period-specific structured home addresses stay private, validated and audited", c do
+    owner = token(c.owner)
+    manager = active_user_fixture()
+    grant_fixture(manager, c.shop, :shop_manager)
+    limited = token(manager)
+    path = period(c) <> "/contact"
+
+    address = %{
+      "country_code" => "US",
+      "address_line1" => "2 Private Way",
+      "city" => "Boston",
+      "region" => "MA",
+      "postal_code" => "02108"
+    }
+
+    body = %{home_address_details: address}
+
+    assert {:ok, _} =
+             HR.update_contact(c.credential, c.employment, %{home_address: "Unparsed original"})
+
+    assert json_response(request(limited, :patch, path, body), 403)
+
+    for invalid <- ["", %{}, Map.put(address, "owner_id", 1), Map.delete(address, "region")] do
+      assert json_response(request(owner, :patch, path, %{home_address_details: invalid}), 422)
+    end
+
+    assert json_response(request(owner, :patch, path, body), 200)
+    record = Repo.reload!(c.employment)
+    assert record.home_address_details == address
+    assert record.home_address == "Unparsed original"
+    refute inspect(record) =~ "2 Private Way"
+
+    assert Repo.all(
+             from(a in SchedulerApi.Employment.HrAuditEvent,
+               where: a.outcome == :applied and a.employment_id == ^record.id,
+               select: a.changed_fields
+             )
+           ) == [["home_address"], ["home_address"]]
+
+    profile = base(c) <> "/#{c.employment.employee_id}"
+
+    for url <- [profile, period(c)] do
+      assert json_response(get(auth(owner), url), 200)["employee"]["home_address_details"] ==
+               address
+
+      assert json_response(get(auth(limited), url), 403)
+    end
+
+    for {actor, url} <- [
+          {owner, base(c)},
+          {owner, profile <> "/periods"},
+          {limited, "/api/admin/businesses/#{c.business.id}/shops/#{c.shop.id}/employees"}
+        ] do
+      [row] = json_response(get(auth(actor), url), 200)["employees"]
+      refute Map.has_key?(row, "home_address_details")
+      refute inspect(row) =~ "2 Private Way"
+    end
+
+    assert json_response(request(owner, :patch, path, %{home_address_details: nil}), 200)
+    assert %{home_address_details: nil, home_address: "Unparsed original"} = Repo.reload!(record)
+    created = json_response(request(owner, :post, base(c), Map.merge(attrs(), body)), 201)["data"]
+    assert Repo.get!(EmploymentRecord, created["period_id"]).home_address_details == address
+  end
+
   test "anonymous expired revoked and cross-session CSRF requests fail safely", c do
     path = base(c)
 

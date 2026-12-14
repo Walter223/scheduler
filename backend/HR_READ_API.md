@@ -40,7 +40,11 @@ Directory, roster and timeline responses:
 {"employees": [], "meta": {"has_more": false, "next_cursor": null, "timezone": "America/Denver"}}
 ```
 
-Profiles return `{"employee": {...}}`. Contact projections contain only
+Authorized HR profile and period responses additionally include
+[`home_address_details`](../docs/structured-addresses.md) when set. It is
+excluded from directory, timeline and shop-roster rows.
+
+Profiles return `{"employee": {...}}`. Base contact projections contain
 `employee_id`, `period_id`, `business_id`, `first_name`, `last_name`, `classification`,
 `status`, `starts_on`, `ends_on`, `phone`, `email`, `home_address`, `shops`. Nullable contact
 fields have no identity-provider fallback. `shops` contains allowlisted period-specific

@@ -16,6 +16,7 @@ defmodule SchedulerApi.Employment.EmploymentRecord do
     field :phone, :string, redact: true
     field :email, :string, redact: true
     field :home_address, :string, redact: true
+    field :home_address_details, :map, redact: true
     field :classification, Ecto.Enum, values: @classifications
     field :status, Ecto.Enum, values: [:active, :ended], default: :active
     field :starts_on, :date
@@ -43,6 +44,10 @@ defmodule SchedulerApi.Employment.EmploymentRecord do
   def contact_changeset(record_or_changeset, attrs) do
     record_or_changeset
     |> cast(attrs, [:first_name, :last_name, :phone, :email, :home_address])
+    |> cast(attrs, [:home_address_details], empty_values: [])
+    |> validate_change(:home_address_details, fn field, value ->
+      if SchedulerApi.Address.valid?(value), do: [], else: [{field, "is invalid"}]
+    end)
     |> then(fn cs ->
       Enum.reduce([:first_name, :last_name, :phone, :email, :home_address], cs, fn field, acc ->
         update_change(acc, field, fn value ->

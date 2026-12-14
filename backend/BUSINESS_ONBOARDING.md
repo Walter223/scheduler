@@ -78,7 +78,7 @@ no further migration is needed. The original base validation profile is retained
 as a private module documenting the narrower 7A-1 contract.
 
 Location proposals support `key`, optional same-tenant active `existing_shop_id`,
-`name`, optional `address`, `timezone`, `operating_model` and `mobile`. Models:
+`name`, optional legacy `address`, proposed `shop_address` and private `dispatch_address`, `timezone`, `operating_model` and `mobile`. Models:
 `in_shop`, `mobile`, `both`. Use the provisioned first shop's ID from the separate
 `applied.shops` response; it is never inserted again. Stable unique keys distinguish
 planned additions. Duplicate keys and repeated existing shop IDs are rejected.
@@ -96,8 +96,11 @@ Mobile fields: `service_areas` (up to 20 descriptive areas, each <=200 bytes),
 `dispatch_location_key` referencing a key in this draft, and
 `travel_buffer_minutes` (integer 0..240). These are proposals, not geographic
 polygons, routes, guarantees of address coverage, or recursive dispatch execution.
-Timezone names use the PostgreSQL timezone catalog. Addresses are bounded plain
-text (1000 bytes), not geocoded or externally verified. No external network calls.
+Timezone names use the PostgreSQL timezone catalog. Legacy address text remains bounded at 1000 bytes.
+[Structured addresses](../docs/structured-addresses.md) are independent per
+purpose and never inherited from defaults. A structured in-shop plan requires
+the shop address to advance. Mobile requires a private base and both requires
+each. Legacy-only entries retain their existing rules. No external network calls.
 
 Partially specified addresses/mobile setup may be saved at any editable step.
 Forward transitions beyond Locations revalidate the current proposal, including

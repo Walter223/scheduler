@@ -439,10 +439,16 @@ case command do
     current = Enum.filter(created, &(&1.id != &1.employee_id))
 
     unless length(roots) == 2 and length(current) == 2 and
-             Enum.all?(roots, &(is_nil(&1.user_id) and &1.status == :ended)) and
+             Enum.all?(
+               roots,
+               &(is_nil(&1.user_id) and &1.status == :ended and
+                   &1.home_address_details["postal_code"] == "02108" and
+                   &1.home_address_details["address_line1"] == "Updated fixture address")
+             ) and
              Enum.all?(
                current,
-               &(is_nil(&1.user_id) and &1.status == :active and &1.home_address == nil)
+               &(is_nil(&1.user_id) and &1.status == :active and &1.home_address == nil and
+                   is_nil(&1.home_address_details))
              ),
            do: raise("Termination/rehire browser fixture state invalid")
 

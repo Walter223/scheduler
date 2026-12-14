@@ -10,13 +10,18 @@ Let `P` be `/employees/:employee_id/periods/:period_id` under that prefix.
 
 | Method/path | Allowed JSON fields | Success |
 |---|---|---|
-| POST `/employees` | first_name, last_name, classification, starts_on; optional phone, email, home_address | 201 |
-| PATCH `P/contact` | first_name, last_name, phone, email, home_address | 200 |
+| POST `/employees` | first_name, last_name, classification, starts_on; optional phone, email, home_address, home_address_details | 201 |
+| PATCH `P/contact` | first_name, last_name, phone, email, home_address, home_address_details | 200 |
 | PATCH `P/classification` | classification | 200 |
 | POST `P/shop-assignments` | shop_id, starts_on | 201 |
 | POST `P/shop-assignments/:assignment_id/end` | ends_on | 200 |
 | POST `P/terminate` | empty object | 200 |
 | POST `P/rehire` | starts_on | 201 |
+
+Send a complete [structured home address](../docs/structured-addresses.md) in
+`home_address_details`, omit for no change or use JSON null to clear. This never
+changes legacy `home_address`. Read it back on the private HR profile or period.
+Write response projections are unchanged.
 
 IDs identify references, not authority. Business/employee/period and assignment
 relationships are checked before delegation. A new period ID cannot be used as a

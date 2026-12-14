@@ -21,6 +21,15 @@ in the same workspace. Save draft writes the entire proposal at the current
 checkpoint. Save and continue advances after server acceptance. On a different
 step, Continue setup navigates back to the required checkpoint without writing.
 
+### DATA-1A location addresses
+
+Use the [shared manual entry form](../docs/structured-addresses.md) for a shop,
+private dispatch base or both. Change the country before entering regional
+details. Saving permits unfinished addresses with valid supplied fields.
+Original text remains available without assigning a public purpose. Select
+**Enter structured addresses** to supply separate values. A service mode switch
+keeps the inactive address under **kept for later**.
+
 ### UX-E.1 refinements
 
 - The highlighted step is the open editor. **Resume at** and the percentage

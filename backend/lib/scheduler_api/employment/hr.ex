@@ -15,7 +15,7 @@ defmodule SchedulerApi.Employment.HR do
   }
 
   alias SchedulerApi.Appointments.JobAssignment
-  @contact [:first_name, :last_name, :phone, :email, :home_address]
+  @contact [:first_name, :last_name, :phone, :email, :home_address, :home_address_details]
   @fields [
     :id,
     :business_id,
@@ -173,7 +173,7 @@ defmodule SchedulerApi.Employment.HR do
                    action: action,
                    outcome: status,
                    reason: Atom.to_string(reason),
-                   changed_fields: Enum.map(fields, &Atom.to_string/1),
+                   changed_fields: audit_fields(fields),
                    occurred_at: now
                  },
                  log: false
@@ -201,6 +201,16 @@ defmodule SchedulerApi.Employment.HR do
       DBConnection.ConnectionError
     ] ->
       {:error, :persistence_failed}
+  end
+
+  # The audit records a change to the logical contact field, never its contents.
+  defp audit_fields(fields) do
+    fields
+    |> Enum.map(fn
+      :home_address_details -> "home_address"
+      field -> Atom.to_string(field)
+    end)
+    |> Enum.uniq()
   end
 
   defp apply_change(:create, business, _, _, _, input, now) do

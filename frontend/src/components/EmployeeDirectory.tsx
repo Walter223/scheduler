@@ -1,9 +1,11 @@
+import { formatAddress, isAddress } from '../utils/address'
+import type { Address } from '../utils/address'
 import useModalDialog from '../hooks/useModalDialog'
 import EmployeeHRForm from './EmployeeHRForm'
 import type { HRAction, HRShop } from './EmployeeHRForm'
 import { useCallback, useEffect, useRef, useState } from 'react'
 type Shop = { assignment_id?: number; id: number; name: string; status: string; starts_on: string; ends_on: string | null }
-type Employee = { employee_id: number; period_id: number; first_name: string; last_name: string; classification: string; status: string; starts_on: string; ends_on: string | null; phone?: string | null; email?: string | null; home_address?: string | null; shops?: Shop[] }
+type Employee = { employee_id: number; period_id: number; first_name: string; last_name: string; classification: string; status: string; starts_on: string; ends_on: string | null; phone?: string | null; email?: string | null; home_address?: string | null; home_address_details?: Address; shops?: Shop[] }
 type Page = { employees: Employee[]; meta: { has_more: boolean; next_cursor: string | null } }
 const roles = ['detailer', 'shop_manager', 'business_manager', 'business_owner']
 const unavailable = 'Employee information is temporarily unavailable.'
@@ -15,7 +17,7 @@ async function get<T>(url: string, signal: AbortSignal): Promise<T> {
   return response.json() as Promise<T>
 }
 function validEmployee(e: Employee) {
-  return e && Number.isSafeInteger(e.employee_id) && Number.isSafeInteger(e.period_id) && typeof e.first_name === 'string' && typeof e.last_name === 'string' && roles.includes(e.classification) && ['active', 'ended'].includes(e.status) && typeof e.starts_on === 'string' && (e.ends_on === null || typeof e.ends_on === 'string') && [e.phone, e.email, e.home_address].every(v => v === undefined || v === null || typeof v === 'string') && (e.shops === undefined || (Array.isArray(e.shops) && e.shops.every(s => s && Number.isSafeInteger(s.id) && typeof s.name === 'string' && ['active', 'ended'].includes(s.status) && typeof s.starts_on === 'string' && (s.ends_on === null || typeof s.ends_on === 'string'))))
+  return e && (e.home_address_details === undefined || isAddress(e.home_address_details)) && Number.isSafeInteger(e.employee_id) && Number.isSafeInteger(e.period_id) && typeof e.first_name === 'string' && typeof e.last_name === 'string' && roles.includes(e.classification) && ['active', 'ended'].includes(e.status) && typeof e.starts_on === 'string' && (e.ends_on === null || typeof e.ends_on === 'string') && [e.phone, e.email, e.home_address].every(v => v === undefined || v === null || typeof v === 'string') && (e.shops === undefined || (Array.isArray(e.shops) && e.shops.every(s => s && Number.isSafeInteger(s.id) && typeof s.name === 'string' && ['active', 'ended'].includes(s.status) && typeof s.starts_on === 'string' && (s.ends_on === null || typeof s.ends_on === 'string'))))
 }
 function validPage(value: Page) {
   return value && Array.isArray(value.employees) && value.employees.every(validEmployee) && value.meta && typeof value.meta.has_more === 'boolean' && (value.meta.next_cursor === null || typeof value.meta.next_cursor === 'string')
@@ -83,8 +85,10 @@ export default function EmployeeDirectory({ businessId, shopId, hr, canManage = 
     {creating && canManage && hr && !error && <EmployeeHRForm action="create" businessId={businessId} shops={shops} onClose={() => setCreating(false)} onDenied={denied} onSaved={text => { setCreating(false); reset(); setStatus('active'); setSearch(''); setQ(''); setClassification(''); setMessage(text); changed() }} />}
   </section>
 }
-function Contact({ employee: e }: { employee: Employee }) {
-  return <section className="hr-profile-section" aria-label="Contact information"><h4>Contact information</h4><dl className="employee-contact"><dt>Phone</dt><dd>{e.phone || 'Not provided'}</dd><dt>Email</dt><dd>{e.email || 'Not provided'}</dd><dt>Home address</dt><dd>{e.home_address || 'Not provided'}</dd></dl></section>
+function Contact({ employee: e, hr = false }: { employee: Employee; hr?: boolean }) {
+  const home = hr && e.home_address_details
+  return <section className="hr-profile-section" aria-label="Contact information"><h4>Contact information</h4><dl className="employee-contact"><dt>Phone</dt><dd>{e.phone || 'Not provided'}</dd><dt>Email</dt><dd>{e.email || 'Not provided'}</dd><dt>Home address</dt><dd>{home ? formatAddress(home) : e.home_address || 'Not provided'}</dd>
+    {home && e.home_address && <><dt>Original home address</dt><dd>{e.home_address}</dd></>}</dl></section>
 }
 function Assignments({ employee: e, end }: { employee: Employee; end?: (shop: Shop) => void }) {
   return <section className="hr-profile-section" aria-label="Shop assignments"><h4>Shop assignments</h4>{!e.shops?.length ? <p>Shop assignments: None recorded</p> : <ul className="hr-assignment-list">{e.shops.map((s,i) => <li key={s.assignment_id ?? `${s.id}:${i}`}><strong>{s.name}</strong><span>{s.status} · {s.starts_on} – {s.ends_on || 'Present'}</span>{end && s.status === 'active' && Number.isSafeInteger(s.assignment_id) && <button className="secondary-button admin-button--sm" aria-label={`End assignment to ${s.name}`} onClick={() => end(s)}>End assignment</button>}</li>)}</ul>}</section>
@@ -132,7 +136,7 @@ function EmployeeProfile({ base, employeeId, close, onDenied, businessId, canMan
       <h3>{profile.first_name} {profile.last_name}</h3><p className="employee-classification">{label(profile.classification)} · {profile.status === 'ended' ? 'Former employee' : 'Active employment'}</p><p>Stable employee #{employeeId} · Period #{profile.period_id} · {profile.status === 'ended' ? 'Historical / former period' : 'Active period'}</p>
       <p className="hr-period-dates">Employment period: {profile.starts_on} – {profile.ends_on || 'Present'}</p>
       {period !== null && <p className="hr-history-notice">Read-only employment period. <button className="secondary-button admin-button--sm" onClick={() => setPeriod(null)}>Return to current profile</button></p>}
-      <Contact employee={profile} />
+      <Contact employee={profile} hr />
       <Assignments employee={profile} end={canManage && period === null && profile.status === 'active' ? s => setEditing({ action: 'end', assignmentId: s.assignment_id, assignmentName: s.name }) : undefined} />
       <section className="hr-profile-section" aria-label="Employment history"><h4>Employment timeline</h4><ol className="hr-timeline">{timeline.employees.map(e => <li key={e.period_id}>
         <p>Period #{e.period_id}: {e.starts_on} – {e.ends_on || 'Present'} · {label(e.classification)} · {e.period_id === e.employee_id ? 'Original employment' : 'Rehire period'} · {e.status === 'ended' ? 'Termination recorded' : 'Active status (see effective dates)'}</p>
