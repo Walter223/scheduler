@@ -36,6 +36,34 @@ def counts(kind, output, report):
         return sum(values.values()), values.get('failed', 0), values.get('skipped', 0) + values.get('todo', 0)
     return 0, 0, 0
 
+BROWSER_LOCATION = re.compile(r'[A-Za-z0-9_-][A-Za-z0-9_.-]{0,160}\.spec\.ts:[1-9][0-9]{0,6}')
+BROWSER_FAILURE_TYPES = {'failed': 'test_failure', 'timedOut': 'timeout', 'interrupted': 'interrupted'}
+
+
+def browser_failures(report):
+    """Project only allowlisted source locations and Playwright outcomes."""
+    try:
+        tests = json.loads(report.read_text())['tests']
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+    if not isinstance(tests, list):
+        return []
+
+    failures = set()
+    for test in tests:
+        if not isinstance(test, dict):
+            continue
+        status = test.get('status')
+        if not isinstance(status, str) or status not in BROWSER_FAILURE_TYPES:
+            continue
+        for field in ('failureLocation', 'test'):
+            location = test.get(field)
+            if isinstance(location, str) and BROWSER_LOCATION.fullmatch(location):
+                failures.add((location, BROWSER_FAILURE_TYPES[status]))
+                break
+    return [{'location': location, 'type': kind} for location, kind in sorted(failures)[:50]]
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('suite')
@@ -52,11 +80,14 @@ def main():
     folder = ROOT/'ci-artifacts'/args.suite
     folder.mkdir(parents=True, exist_ok=True)
     env = {**os.environ, 'MAGNUM_CI_REPORT_DIR': str(folder)}
+    browser_report = folder/'browser.json'
     started = time.monotonic()
     total = failed = skipped = 0
     code = 1
     reason = 'command failed'
     try:
+        if args.kind == 'browser':
+            browser_report.unlink(missing_ok=True)
         process = subprocess.Popen(command, cwd=ROOT/args.cwd, env=env, text=True,
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
         try:
@@ -71,7 +102,7 @@ def main():
             raise
         code = process.returncode
         if args.kind != 'static':
-            total, failed, skipped = counts(args.kind, output, folder/'browser.json')
+            total, failed, skipped = counts(args.kind, output, browser_report)
             if total == 0 or failed or skipped:
                 code = code or 1
                 reason = 'zero tests, failures or unexpected skipped tests'
@@ -84,12 +115,18 @@ def main():
         code = 1
         reason = 'command or required test report unavailable/invalid'
     sites = sorted(set(re.findall(r'(?:test/[A-Za-z0-9_./-]+\.exs|tests/[A-Za-z0-9_./-]+\.tsx):[0-9]+', locals().get('output', ''))))[:50] if code else []
-    data = {'failure_locations': sites, 'suite': args.suite, 'status': 'passed' if code == 0 else 'failed', 'tests': total,
+    failures = browser_failures(browser_report) if code and args.kind == 'browser' else []
+    if failures:
+        sites = sorted({failure['location'] for failure in failures})
+    data = {'failure_locations': sites, 'browser_failures': failures, 'suite': args.suite, 'status': 'passed' if code == 0 else 'failed', 'tests': total,
             'failures': failed, 'skipped': skipped, 'seconds': round(time.monotonic()-started, 1), 'reason': reason}
     (folder/'result.json').write_text(json.dumps(data, indent=2))
     detail = 'Static command' if args.kind == 'static' else f'{total} tests; {failed} failures; {skipped} skipped'
     summary = f"## {args.suite}\n\n**{data['status'].upper()}** — {detail}; {data['seconds']} seconds.\n\n{reason}.\n"
-    if sites:
+    if failures:
+        summary += '\nBrowser failures (details suppressed to protect credentials):\n'
+        summary += ''.join(f"- `{failure['location']}` ({failure['type']})\n" for failure in failures)
+    elif sites:
         summary += '\nFailure locations (details suppressed to protect credentials):\n' + ''.join('- ' + site + '\n' for site in sites)
     print(summary)
     if os.environ.get('GITHUB_STEP_SUMMARY'):

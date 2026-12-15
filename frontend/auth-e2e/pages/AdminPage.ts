@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test'
 export class AdminPage {
   readonly page: Page
   constructor(page: Page) { this.page = page }
+  get account() { return this.page.getByRole('region', { name: 'Account', exact: true }) }
   get business() { return this.page.getByLabel('Business', { exact: true }) }
   get shop() { return this.page.getByLabel('Shop', { exact: true }) }
   get employees() { return this.page.getByRole('region', { name: 'Employee directory', exact: true }) }
