@@ -68,10 +68,12 @@ width. No booking stepper was found in the current repository; the new component
 reuses those actual visual primitives in Admin-scoped tokens without modifying
 public styling. Fill uses a 350ms width transition; prefers-reduced-motion removes
 it. Completed stages show checkmarks; skipped shows a dash; current viewing uses a
-border/background, and required status is textual. Layout is six columns desktop,
-three tablet and two phone, with native keyboard-operable buttons and visible focus.
-The bar exposes min/max/value/value text; saved progress has a polite live announcement.
-No navigation overlay or sticky obstruction was introduced. Existing forms are intact.
+border/background, and required status is textual. UX-E uses a desktop side rail,
+three columns on tablets and two on phones. The rail scrolls normally at short
+heights. Accessible button names match the displayed labels. Choosing a step
+moves focus into its editor. The bar exposes min/max/value/value text and saved
+progress has a polite live announcement. The initial prompt asks owners to
+confirm the provisioned shop even though the business already counts toward progress.
 
 ## Verification and captures
 

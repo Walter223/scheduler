@@ -56,7 +56,7 @@ test('name-derived address stops changing after manual customization; help close
 test('help disclosure has an explicit close action and no submit side effect',async()=>{
  vi.stubGlobal('fetch',vi.fn(async()=>Response.json({csrf_token:'masked'})))
  show();await screen.findByLabelText('Business name')
- const summary=screen.getByLabelText('Help: First-shop URL identifier')
+ const summary=screen.getByLabelText('Help: Shop web address')
  fireEvent.click(summary)
  fireEvent.click(within(summary.closest('details')!).getByRole('button',{name:'Close help'}))
  expect(summary.closest('details')!.open).toBe(false)
@@ -84,4 +84,55 @@ test('normal first visit offers account choices without a missing-proof alert',a
  show();await screen.findByRole('button',{name:'Create an account'})
  expect(screen.getByRole('button',{name:'I already have an account'})).toBeTruthy()
  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+test('the first invalid field receives focus, and correcting details restores review without a write', async () => {
+  const fetcher = vi.fn(async (url: string) => url.endsWith('/timezones')
+    ? Response.json({timezones:['America/Denver']}) : Response.json({csrf_token:'masked'}))
+  vi.stubGlobal('fetch', fetcher)
+  show()
+  const review = await screen.findByRole('button', {name: 'Review business'})
+  fireEvent.click(review)
+  const name = screen.getByLabelText('Business name')
+  await waitFor(() => expect(document.activeElement).toBe(name))
+  expect(name.getAttribute('aria-describedby')).toBe(screen.getByText('Enter your business name.').id)
+  fireEvent.change(name, {target: {value: 'Test studio'}})
+  fireEvent.change(screen.getByLabelText('Shop name'), {target: {value: 'West'}})
+  const zone = screen.getByRole('combobox', {name: 'Shop timezone'})
+  fireEvent.change(zone, {target: {value: 'Invalid/Zone'}})
+  fireEvent.click(review)
+  await waitFor(() => expect(document.activeElement).toBe(zone))
+  fireEvent.change(zone, {target: {value: 'America/Denver'}})
+  fireEvent.click(review)
+  expect(document.activeElement).toBe(screen.getByRole('heading', {name: 'Check your details'}))
+  fireEvent.click(screen.getByRole('button', {name:'Edit details'}))
+  expect(screen.getByLabelText('Shop web address')).toHaveProperty('value','west')
+  expect(fetcher.mock.calls.some(([url]) => url === '/auth/signup/business')).toBe(false)
+})
+
+test('a pending creation is submitted only once with the exact reviewed fields and CSRF header', async () => {
+  let finish!: (response: Response) => void
+  const writes: RequestInit[] = []
+  vi.stubGlobal('fetch', vi.fn(async (url: string, opts?: RequestInit) => {
+    if (url === '/auth/signup/business') {
+      writes.push(opts!)
+      return new Promise<Response>(resolve => { finish = resolve })
+    }
+    return Response.json({csrf_token:'test-csrf',timezones:[]})
+  }))
+  show()
+  await fill()
+  const submit = screen.getByRole('button',{name:'Create business'})
+  fireEvent.click(submit)
+  fireEvent.click(submit)
+  expect(submit).toHaveProperty('disabled', true)
+  expect(writes).toHaveLength(1)
+  expect(writes[0].headers).toMatchObject({'x-csrf-token':'test-csrf'})
+  expect(JSON.parse(String(writes[0].body))).toEqual({
+    business:{name:'New Detail',slug:'new-detail'},
+    shop:{name:'Main',slug:'main',timezone:expect.any(String)},
+  })
+  finish(Response.json({data:{business_id:42,shop_id:89,business_name:'New Detail'}}))
+  await screen.findByText('Your business is ready')
+  expect(screen.getByText(/Online booking is still off/)).toBeTruthy()
 })

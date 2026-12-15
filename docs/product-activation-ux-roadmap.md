@@ -1,7 +1,7 @@
 # Magnum: UX, activation, addresses and full-business QA
 
-Repository audit: 2026-12-11. This is a design proposal plus the first **draft-only**
-Services editor slice. No publication, address schema, add-on or permission change
+Repository audit on 2026-12-11, updated for UX-E on 2026-12-12.
+This proposal tracks the implemented signup and **draft-only** setup experience. No publication, address schema, add-on or permission change
 is approved or implemented by this document. Source implementation takes precedence
 over older milestone documentation and roadmap statements.
 
@@ -10,18 +10,18 @@ over older milestone documentation and roadmap statements.
 | Area | Evidence / implemented | Missing dependency or UX risk |
 |---|---|---|
 | Identity and signup | `/platform` → `/signup`; signup-purpose Keycloak registration/login, verified browser-bound proof, atomic business/first-shop/membership/Owner creation; named success, then ordinary login. [Signup](../frontend/SIGNUP.md), [Provisioning](../backend/BUSINESS_PROVISIONING.md). | Signup establishes ownership, not a configured/published booking business. Email verification needs working SMTP/Mailpit. Existing Owners may create independent businesses. |
-| Setup | `/setup/:businessId`, shared progress/navigation, explicit Save, refresh/resume, revision/UUID receipts, metadata audits, Owner-only authorization. [Workflow](../backend/lib/scheduler_api/business_onboarding.ex). | `completed` is terminal **draft review**, always `published=false`. No apply or publish endpoint. Save errors are coarse, cross-section messages. Beginning Setup and provisioning are separate, sometimes redundant-feeling steps. |
+| Setup | `/setup/:businessId`, shared progress/navigation, explicit Save, refresh/resume, revision/UUID receipts, metadata audits, Owner-only authorization. [Workflow](../backend/lib/scheduler_api/business_onboarding.ex). | `completed` is terminal **draft review**, always `published=false`. No apply or publish endpoint. Field guidance supplements coarse server errors. Beginning Setup and provisioning remain separate operations. |
 | Locations | Stable proposed location keys, first-shop ID reference, timezone, plain-text address, in-shop/mobile/both, inherited defaults and mobile planning. | Operational [Shop](../backend/lib/scheduler_api/organizations/shop.ex) has no address, hours or mobile configuration. Draft service areas are text, not geographic coverage. |
 | Services and vehicles | Business-owned `services` and `vehicle_sizes`; shop-owned `service_prices` with exact cents and **per-vehicle** positive duration. Tenant composite FKs/unique indexes. [Catalog](../backend/lib/scheduler_api/catalog.ex). | Several mutation helpers implicitly use the default tenant; they are not a secure general catalog administration/application API. No add-on relationships, publication/version or offering-status model. |
-| Service drafts | Custom categories, names/descriptions, positive USD prices, one shared duration with shop overrides, delivery modes and stable references. [Validator](../backend/lib/scheduler_api/business_onboarding/catalog_validation.ex). | Draft cannot set duration per vehicle category. Bounds are 100 services, 20 categories, 20 locations and 64 KB requests—not unlimited. All nested fields initially compete for attention. Incomplete service rows cannot be persisted as valid drafts; an empty service list may be deferred but cannot pass Services. |
+| Service drafts | Custom categories, names/descriptions, positive USD prices, one shared duration with shop overrides, delivery modes and stable references. [Validator](../backend/lib/scheduler_api/business_onboarding/catalog_validation.ex). | Draft cannot set duration per vehicle category. Bounds are 100 services, 20 categories, 20 locations and 64 KB requests—not unlimited. Cards disclose overrides separately. Incomplete service rows cannot be persisted as valid drafts; an empty service list may be deferred but cannot pass Services. |
 | Booking | Default Magnum shop catalog → availability → appointment; price/duration snapshots, locks, exclusion constraints, 30-minute buffer. [Availability](../backend/lib/scheduler_api/appointments/availability.ex). | Public controllers have no tenant-specific booking resolver. Availability still uses Denver, 09:00–18:00, Sunday closure, 30-minute slots, 90-day horizon. A shop timezone alone does not change those policies. |
 | Customers/addresses | Appointment stores customer contact and vehicle text directly; price/duration snapshots retain booking economics. [Appointment](../backend/lib/scheduler_api/appointments/appointment.ex). | No customer entity, customer-address table, service-address snapshot or autocomplete provider. Employment home address is private HR data and must not become a customer-address source. Current appointment labels depend on referenced catalog data; review label snapshots before catalog publishing/renaming. |
 | HR and staffing | Active/former directory, retained employment periods, nullable user links, classification history, compensation, multi-shop assignments, audited offboarding/rehire. | Proposed Setup staff create no employment/invitation/grant. Account linking is explicit; never infer it from email. Preserve current-period self-service privacy. |
 | Operations | Dashboard, list/day/week calendar and crew/Lead controls; individual covering shifts including buffer, employee-overlap constraints, audited writes. | Staff schedules, compensation, access and business settings remain frontend placeholders despite protected APIs. Shop Managers have assigned-shop operational/roster scope; Business Managers do not implicitly gain scheduling access. |
 | Employee | Protected own-work/shift/pay APIs for eligible verified linked identities and current periods. | No dedicated employee mobile route/workspace. Current `/admin` does not grant employees management navigation. |
 | Guide/branding | Deterministic structured proposals, explicit approval into drafts; three branding previews. | No LLM, live assets, invitations, application engine, publication or mobile travel-aware booking. Approval does not execute operational changes. |
-| Development | Pinned mise runtimes; guarded backend launcher/schema/backup checks; Vite and app PostgreSQL run separately. Root `compose.yaml` owns local auth DB, Keycloak and loopback Mailpit. Isolated tests use 4002/5174 and separate DB partitions/realms. | Not a one-command whole-stack environment. Imported realm defaults do not necessarily update persisted realm settings. Never reset volumes as repair. Readiness must distinguish local reality from disposable acceptance. |
-| Tests/CI | Separate component, backend, direct API, anonymous browser and real-Keycloak suites; seven prerequisites feed fail-closed `Magnum / Required`. [Inventory](E2E_ROUTE_INVENTORY.md), [CI](CI.md). | Existing journeys cover signup, draft completion, booking and crews separately. There is **no complete new-tenant publication-to-booking journey**. HTTP coverage is not browser coverage. |
+| Development | Pinned mise runtimes; guarded backend launcher/schema/backup checks; Vite and app PostgreSQL run separately. Root `compose.yaml` owns local auth DB, Keycloak and loopback Mailpit. Isolated tests use 4002/5174 and separate DB partitions/realms. | DEV-1 starts local services with one command after prerequisites. Application PostgreSQL remains separate. Imported realm defaults do not necessarily update persisted realm settings. Never reset volumes as repair. Readiness must distinguish local reality from disposable acceptance. |
+| Tests/CI | Separate component, backend, direct API, anonymous browser and real-Keycloak suites; seven prerequisites feed fail-closed `Magnum / Required`. [Inventory](E2E_ROUTE_INVENTORY.md), [CI](CI.md). | One journey covers registration through saved review. Booking and crews have separate coverage. There is **no complete new-tenant publication-to-booking journey**. HTTP coverage is not browser coverage. |
 
 P0: the activation/public booking gap blocks the full SaaS promise. P1: form density,
 technical offering controls, generic validation, missing shop settings/address/shift
@@ -29,12 +29,26 @@ and employee screens. P2: wording and visual consistency. README and the older S
 roadmap contained stale claims that signup was unimplemented; this checkpoint
 supersedes those claims without relabeling drafts as live features.
 
-The captured service screen also shows saved progress saying **“Next: Your business”**
-while Business is marked completed and Services is selected for editing. This follows
-the current persisted checkpoint mapping, not new card state. UX-E should clarify
-the distinction between selected editor and required next transition without making
-visited tabs count as completion. The existing guide and expanded override settings
-also make narrow screens long; those sections remain separate follow-up work.
+## UX-E checkpoint
+
+The earlier signup and Setup layouts repeated instructions and gave weak guidance
+between ownership and planning. The initial checkpoint marked Business complete
+while asking the Owner to visit Business next. On narrow screens the full guide
+and permission controls pushed everyday tasks down the page.
+
+The [signup flow](../frontend/SIGNUP.md) now separates account choice, company
+details and confirmation. The named receipt explains the ordinary sign-in handoff.
+The [Owner workspace](../frontend/SETUP_WORKSPACE.md) distinguishes the selected
+editor from the saved checkpoint and initially asks for first-shop confirmation.
+Advanced responsibilities and guidance expand on request. Review links to each
+editor, distinguishes unsaved changes and explains the terminal read-only plan.
+
+A disposable Keycloak registration now continues through Mailpit verification,
+ordinary login, saved services, exit, resume, reload and both review confirmations.
+The independent database check covers one shop, one membership and Owner grant,
+exact proposed values, revision events and absence of operational rows. The same
+Owner is denied another fixture tenant's Setup URL and protected draft endpoint.
+This closes the draft journey only. DATA-1 and SaaS-8 still require design review.
 
 ## Cohesive desktop and mobile experiences
 
@@ -43,12 +57,11 @@ also make narrow screens long; those sections remain separate follow-up work.
    → ordinary sign-in → Resume Setup. Explain why verification is needed; never
    collect passwords in React. Keep success until acknowledged, preserve safe
    form inputs on rejection, and distinguish expired verification from first visit.
-2. **Setup wizard:** Your business → Locations → Services & pricing → Your team →
-   Branding → Review. This future order requires an explicit persisted transition
-   design; do not just reorder today's tabs/states. Team may be empty; branding
-   may have a reviewed default. Empty services may be saved for later but cannot
-   masquerade as ready. Preserve first-shop identity, stable draft keys and progress
-   derived from persisted validation, not visited steps.
+2. **Setup wizard:** Your business → Locations → Your team → Services & pricing →
+   Branding → Review & finish. Keep the persisted order until Phoenix supports a
+   different transition sequence. A solo Owner can continue without a team. Empty
+   services can be saved for later. Required branding fields and at least one
+   service must pass server validation before completing the plan.
 3. **Services:** one compact card per offering, named summary, duration and vehicle
    prices; Add service opens/focuses a new card. Show essentials first; disclose
    location/mode/status and per-shop overrides when needed. One expanded editor
@@ -172,9 +185,9 @@ remain in product behavior. Real test realms/partitions are never development se
 
 | Order / milestone | Dependencies and affected areas | Acceptance and proposed commit |
 |---|---|---|
-| 1 DEV-1 | Existing launcher/preflight/backup, compose auth stack, mise, app DB and frontend scripts. Document opt-in first initialization separately from daily startup; no automatic dev migrations/resets. | Cold disposable setup + existing-volume restart/readiness/port-conflict tests, SMTP and registration parity. `chore(dev): make local setup reproducible with guarded readiness checks` |
-| 2 UX-D — first slice here | Existing CatalogEditor and protected draft API; no new schema. Repeatable compact cards, essentials, advanced disclosure, focus, inline guidance and save/resume. | Component, unchanged catalog/backend HTTP contracts, isolated real-auth card save/reload and narrow layouts; public booking regression. `feat(onboarding): simplify service creation with repeatable cards` |
-| 3 UX-E | UX-D, current signup/Setup/progress; review transition/order and structured validation-error contract before changing workflow. | New/existing Owner, verification recovery, wizard/back/resume/conflicts, no duplicate first shop and no false publication. `feat(onboarding): unify signup and setup navigation` |
+| 1 DEV-1 — local commands implemented | Existing launcher/preflight/backup, compose auth stack, mise, app DB and frontend scripts. Document opt-in first initialization separately from daily startup; no automatic dev migrations/resets. | Cold disposable setup + existing-volume restart/readiness/port-conflict tests, SMTP and registration parity. `chore(dev): add safe Magnum lifecycle shell commands` |
+| 2 UX-D — cards implemented | Existing CatalogEditor and protected draft API; no new schema. Repeatable compact cards, essentials, advanced disclosure, focus, inline guidance and save/resume. | Component, unchanged catalog/backend HTTP contracts, isolated real-auth card save/reload and narrow layouts; public booking regression. `feat(onboarding): simplify service creation with repeatable cards` |
+| 3 UX-E — implemented locally | Uses UX-D, the existing signup proof and Owner draft transitions. No schema or API change. | New/existing Owner, verification recovery, wizard/back/resume/conflicts, no duplicate first shop and no false publication. `feat(onboarding): redesign signup and business setup experience` |
 | 4 DATA-1 | Reviewed customer/shop/address/snapshot model and provider/privacy decision; additive migrations reviewed separately. | Tenant FKs, historical immutability, invalid/international addresses, provider failures, manual/keyboard/mobile flow. `feat(addresses): add tenant-owned addresses and booking snapshots` then `feat(addresses): add autocomplete with manual fallback` |
 | 5 SaaS-8 | UX-E, tenant-explicit catalog/config writes, safe shop hours/timezone policy, public tenant resolver, reviewed publication model; DATA-1 where destination required. Split apply, routing and publish gate into reviewable slices. | Atomic audit rollback, same/different-key retries, concurrent publish, changed drafts, unpublished/cross-tenant booking denial, no history rewrites. `feat(onboarding): apply reviewed configuration transactionally` then `feat(booking): resolve published tenant shops` |
 | 6 OPS-1 | Existing calendar/crew/shift APIs, capabilities and applied shop settings. New schedule UI, daily staffing queue; no implicit Business Manager scheduling. | Assigned-shop versus foreign-shop denial, shifts/coverage/buffers, multi-crew/Lead conflicts, mobile and live revocation. `feat(operations): add assigned-shop daily scheduling workspace` |

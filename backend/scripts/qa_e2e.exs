@@ -255,6 +255,67 @@ defmodule SchedulerApi.QAE2E do
     )
   end
 
+  def verify_registration_plan(f) do
+    guard!(f)
+    owner = user!(f, "registration")
+    business = Repo.get_by!(Business, slug: f["run_id"] <> "-registration")
+    [shop] = Repo.all(from s in Organizations.Shop, where: s.business_id == ^business.id)
+    [membership] = Repo.all(from m in BusinessMembership, where: m.business_id == ^business.id)
+    [grant] = Repo.all(from r in RoleAssignment, where: r.business_id == ^business.id)
+
+    assert!(
+      owner.email_verified and owner.status == :active and membership.user_id == owner.id and
+        membership.status == :active and grant.membership_id == membership.id and
+        grant.role == :business_owner and grant.status == :active and is_nil(grant.shop_id),
+      "only the verified registrant has access"
+    )
+
+    draft = Repo.get_by!(SchedulerApi.BusinessOnboarding.Draft, business_id: business.id)
+    assert!(draft.state == "completed" and draft.revision == 8, "review and explicit save")
+    [location] = draft.proposal["locations"]
+    [person] = draft.proposal["employees"]
+    [service] = draft.proposal["services"]
+    [category] = draft.proposal["catalog"]["vehicle_categories"]
+
+    assert!(
+      shop.name == "Initial shop" and location["existing_shop_id"] == shop.id and
+        location["address"] == "141 Fictional Drive, Denver" and
+        location["timezone"] == "America/Denver" and location["operating_model"] == "in_shop",
+      "first shop and proposed address"
+    )
+
+    assert!(
+      person["name"] == "River Sample" and person["classification"] == "detailer" and
+        person["location_keys"] == [location["key"]] and person["access_roles"] == [],
+      "proposed team only"
+    )
+
+    assert!(
+      service["name"] == "Interior reset" and service["duration_minutes"] == 90 and
+        service["location_keys"] == [location["key"]] and category["name"] == "Sedan" and
+        service["prices"] == [%{"category_key" => category["key"], "price_cents" => 14550}] and
+        draft.proposal["branding"]["preset"] == "modern",
+      "exact draft pricing, duration and branding"
+    )
+
+    revisions =
+      Repo.all(
+        from e in "business_onboarding_events",
+          where: e.draft_id == ^draft.id,
+          order_by: e.revision,
+          select: {e.revision, e.actor_user_id}
+      )
+
+    assert!(revisions == Enum.map(0..8, &{&1, owner.id}), "one event per Owner revision")
+
+    for schema <- [Service, ServicePrice, VehicleSize, SchedulerApi.Employment.EmploymentRecord, Appointment] do
+      assert!(
+        not Repo.exists?(from row in schema, where: row.business_id == ^business.id),
+        "review must not apply operational records"
+      )
+    end
+  end
+
   def onboarding_snapshot(f) do
     guard!(f)
     business = Repo.get_by!(Business, slug: f["run_id"] <> "-b")

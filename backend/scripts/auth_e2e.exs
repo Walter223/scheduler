@@ -378,6 +378,12 @@ case command do
     SchedulerApi.QAE2E.verify_crew(fixture, kind)
     IO.puts("QA_CREW_PERSISTENCE_OK")
 
+  "qa_verify_registration_plan" ->
+    SchedulerApi.QAE2E.verify_registration_plan(fixture)
+    foreign_business = Repo.get_by!(SchedulerApi.Organizations.Business, slug: fixture["run_id"] <> "-a")
+    IO.puts("QA_FOREIGN_BUSINESS_ID=#{foreign_business.id}")
+    IO.puts("QA_REGISTRATION_PLAN_OK")
+
   "qa_snapshot_onboarding" ->
     File.write!(System.fetch_env!("BFF_E2E_FIXTURE") <> ".qa-onboarding", :erlang.term_to_binary(SchedulerApi.QAE2E.onboarding_snapshot(fixture)))
     File.chmod!(System.fetch_env!("BFF_E2E_FIXTURE") <> ".qa-onboarding", 0o600)

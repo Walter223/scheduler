@@ -1,6 +1,10 @@
 export const onboardingStates = ['provisioning_complete','locations','employees','services_pricing','branding','review','ready_to_publish','completed'] as const
 export const setupSteps = ['Business','Locations','Staff','Services','Branding','Review'] as const
 export type SetupStep = typeof setupSteps[number]
+export const stepLabels: Record<SetupStep, string> = {
+  Business: 'Your business', Locations: 'Locations', Staff: 'Your team',
+  Services: 'Services & pricing', Branding: 'Branding', Review: 'Review & finish',
+}
 export type ProgressDraft = {state:string;proposal:{employees:unknown[]};readiness?:{services_configured:boolean;branding_configured:boolean}}
 export function onboardingProgress(draft:ProgressDraft){
  const checkpoint=onboardingStates.indexOf(draft.state as typeof onboardingStates[number])

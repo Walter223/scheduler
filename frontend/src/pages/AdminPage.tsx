@@ -91,17 +91,21 @@ export default function AdminPage({ setupBusinessId, initialBusinessId = 0 }: { 
   const available = business ? Array.from(new Set([...business.capabilities, ...(shop?.capabilities ?? [])])) : []
   const workspaceKey = `${businessId}:${shopId}:${[...available].sort().join(',')}`
   if (dedicated) return <main className="admin-shell platform-setup">
-    <header className="admin-header"><div><a href="/platform">MAGNUM · PLATFORM</a><h1>Business Setup</h1><p>{business?.name ?? 'Private onboarding workspace'}</p></div><SessionControls onAuthenticationChange={accountChanged} /></header>
+    <header className="admin-header"><div className="setup-title"><a href="/platform">MAGNUM</a><h1>Business Setup</h1></div><SessionControls onAuthenticationChange={accountChanged} /></header>
     <section className="admin-content" aria-label="Setup workspace">
-      <p>Configure private proposals for your business. Operational records and public booking remain separate.</p>
-      {state && <p role="status">{state}</p>}
-      {!authenticated && <p>Sign in through the ordinary Magnum login, then resume Setup from your authorized business workspace.</p>}
+      {state && <p role="status" className={business ? 'setup-sr' : undefined}>{state}</p>}
+      {!authenticated && <p>Sign in to Magnum, then choose Resume Setup for your business.</p>}
       {business && business.capabilities.includes('setup') && <>
-        <label htmlFor="setup-business">Business</label><select id="setup-business" value={business.id} onChange={e => { window.location.assign(`/setup/${Number(e.target.value)}`) }}>{businesses.filter(b => b.capabilities.includes('setup')).map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
-        <p><a className="admin-button" href={`/admin?business=${business.id}`}>Open management workspace</a></p>
+        <div className="setup-context">
+          <label htmlFor="setup-business">Business</label>
+          <select id="setup-business" value={business.id} onChange={e => window.location.assign(`/setup/${Number(e.target.value)}`)}>
+            {businesses.filter(b => b.capabilities.includes('setup')).map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+          </select>
+          <a href={`/admin?business=${business.id}`}>Open management workspace</a>
+        </div>
         <SetupWorkspace key={`setup:${business.id}`} businessId={business.id} />
       </>}
-      <p><a href="/platform">Back to Magnum platform</a></p>
+      {!business && <p><a href="/platform">Back to Magnum platform</a></p>}
     </section>
   </main>
   return (

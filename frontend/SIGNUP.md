@@ -1,5 +1,23 @@
 # Customer signup — 6A-2B
 
+## UX-E Owner walkthrough
+
+1. Open [Magnum](http://localhost:5173/platform) and choose **Create a Business**.
+   Use **I already have an account** for an existing verified identity. For a new
+   account, choose **Create an account**, register in Keycloak, then open the
+   verification message in [local Mailpit](http://localhost:8025) in the same
+   browser profile. Set the password in Keycloak.
+2. Enter the business and first shop names. Check the two suggested web addresses
+   and the shop timezone. The question marks explain these fields. **Review
+   business** checks the inputs and moves focus to the first error or the
+   confirmation heading. **Edit details** returns without submitting.
+3. **Create business** writes real records in the selected environment. Wait for
+   the named receipt. If the result is uncertain, retry the same request. A
+   confirmed creation survives reload within the proof lifetime.
+4. Use **Sign in to Magnum**, choose the new company in Admin and select **Resume
+   Setup**. The first visit offers **Begin setup**. From here the
+   [workspace](SETUP_WORKSPACE.md) saves private proposals.
+
 The Magnum platform landing at `/platform` links to `/signup`; the detailing Home no longer advertises business registration. Signup never replaces
 employee `/admin` login. Verification POSTs JSON to `/auth/signup/login`; its
 opt-in JSON response carries the authorization URL for a normal browser navigation

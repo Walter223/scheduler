@@ -13,12 +13,12 @@ test('first location saves physical, mobile and combined plans without duplicati
  await expect(page.getByRole('region',{name:'Business setup'}).getByRole('status')).toHaveText(/Begin setup to save|Saved setup loaded/)
  if(await page.getByRole('button',{name:'Begin setup',exact:true}).isVisible())await page.getByRole('button',{name:'Begin setup',exact:true}).click()
  const setup=page.getByRole('region',{name:'Business setup'})
- await expect(setup.getByRole('button',{name:'Business',exact:true})).toBeVisible()
+ await expect(setup.getByRole('button',{name:'Your business',exact:true})).toBeVisible()
  const endpoint=`/api/admin/businesses/${business.id}/onboarding`
  const initial=(await (await page.request.get(endpoint)).json()).data
  const shopId=initial.applied.shops[0].id
  if(initial.state==='provisioning_complete'){
-  await setup.getByRole('button',{name:'Business',exact:true}).click()
+  await setup.getByRole('button',{name:'Your business',exact:true}).click()
   await setup.getByRole('button',{name:'Save and continue',exact:true}).click()
  }else await setup.getByRole('button',{name:'Locations',exact:true}).click()
  const folder=join(process.env.MAGNUM_SCREENSHOT_ARCHIVE||(!process.env.CI?join(homedir(),'projects','Magnum-Screenshots'):test.info().outputDir),'ux-c1-first-location',new Date().toISOString().replaceAll(':','-'))

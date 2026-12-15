@@ -26,7 +26,7 @@ test('Owner branding presets save resume and remain unpublished',async({page})=>
  await setup.screenshot({path:`${folder}/mobile-preview.png`})
  await page.reload();await setup.getByRole('button',{name:'Branding',exact:true}).click()
  await expect(setup.getByLabel('Business display name',{exact:true})).toHaveValue('Fictional Studio')
- await setup.getByRole('button',{name:'Review',exact:true}).click()
+ await setup.getByRole('button',{name:'Review & finish',exact:true}).click()
  await setup.screenshot({path:`${folder}/review-320.png`})
  await admin.logout()
 })
