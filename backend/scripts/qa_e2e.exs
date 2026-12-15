@@ -27,6 +27,11 @@ defmodule SchedulerApi.QAE2E do
   defp marker(f), do: "QA-1 public booking " <> f["run_id"]
   defp path, do: System.fetch_env!("BFF_E2E_FIXTURE") <> ".qa-booking"
 
+  def booking_fixture_date(denver_today) do
+    date = Date.add(denver_today, 14)
+    if Date.day_of_week(date) == 7, do: Date.add(date, 1), else: date
+  end
+
   def prepare_booking(f) do
     guard!(f)
     assert!(!File.exists?(path()), "booking lease already exists")
@@ -77,10 +82,13 @@ defmodule SchedulerApi.QAE2E do
             duration_minutes: 60
           })
 
-        %{rows: [[date]]} =
-          Repo.query!("SELECT (CURRENT_TIMESTAMP AT TIME ZONE 'America/Denver')::date + 14", [],
+        %{rows: [[today]]} =
+          Repo.query!("SELECT (CURRENT_TIMESTAMP AT TIME ZONE 'America/Denver')::date", [],
             log: false
           )
+
+        # The public booking journey needs an open date, including on Sunday CI runs.
+        date = booking_fixture_date(today)
 
         %{
           "business_id" => shop.business_id,
