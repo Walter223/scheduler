@@ -10,6 +10,7 @@ defmodule SchedulerApi.Application do
     children =
       [
         SchedulerApiWeb.Telemetry,
+        SchedulerApi.Places.Limiter,
         SchedulerApi.Repo,
         {DNSCluster, query: Application.get_env(:scheduler_api, :dns_cluster_query) || :ignore},
         {Phoenix.PubSub, name: SchedulerApi.PubSub},

@@ -1,3 +1,4 @@
+import { fillAddress } from './pages/address'
 import {execFileSync} from 'node:child_process'
 import {readFileSync,mkdirSync} from 'node:fs'
 import {join} from 'node:path'
@@ -31,7 +32,7 @@ test('persisted wizard progresses, skips empty team, resumes and finishes an unp
  await capture('provisioning-complete',17)
  await setup.getByRole('button',{name:'Save and continue',exact:true}).click()
  await capture('locations',17)
- await setup.getByLabel('Shop address',{exact:true}).fill('100 Fictional Way')
+ await fillAddress(setup, '100 Fictional Way')
  await setup.getByRole('button',{name:'Save and continue',exact:true}).click()
  await capture('staff-optional',33)
  await setup.getByRole('button',{name:'Continue without a team',exact:true}).click()

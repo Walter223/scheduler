@@ -167,6 +167,82 @@ class LifecycleTest(unittest.TestCase):
             life.stop();life.stop()
             stop.assert_not_called();auth_stop.assert_not_called()
 
+    def test_migration_preserves_unmanaged_listener_and_reports_pid(self):
+        with patch.object(life, 'listeners', return_value=[9911]), \
+             patch.object(life, 'ps', return_value={'pgid': 9911}), \
+             patch.object(life, 'stop_record') as stop:
+            with self.assertRaisesRegex(ValueError, r'9911.*lsof.*original terminal'):
+                with life.paused_backend_for_migration():
+                    self.fail('Migration entered with an unmanaged listener')
+            stop.assert_not_called()
+
+    def test_migration_refuses_listener_outside_verified_group(self):
+        with patch.object(life, 'listeners', return_value=[9911]), \
+             patch.object(life, 'load_record', return_value=self.record()), \
+             patch.object(life, 'ps', return_value={'pgid': 9911, 'uid': os.getuid()}), \
+             patch.object(life, 'stop_record') as stop:
+            with self.assertRaisesRegex(ValueError, '9911'):
+                with life.paused_backend_for_migration():
+                    self.fail('Migration entered with a foreign group')
+            stop.assert_not_called()
+
+    def test_migration_only_restores_previously_running_backend_after_success(self):
+        for scenario in ('idle', 'ready', 'keycloak-down', 'migration-failed', 'port-race'):
+            with self.subTest(scenario=scenario), contextlib.ExitStack() as stack:
+                record = self.record() if scenario != 'idle' else None
+                stack.enter_context(patch.object(life, 'load_record', return_value=record))
+                stack.enter_context(patch.object(life, 'listeners', return_value=[1235] if record else []))
+                stack.enter_context(patch.object(life, 'ps', return_value=self.identity(self.record())))
+                stack.enter_context(patch.object(life, 'expected_listener', return_value=True))
+                stop = stack.enter_context(patch.object(life, 'stop_record'))
+                start = stack.enter_context(patch.object(life, 'start_service'))
+                ready = stack.enter_context(patch.object(life, 'keycloak_ready', return_value=scenario != 'keycloak-down'))
+                free = stack.enter_context(patch.object(life, 'require_migration_port_free'))
+                if scenario == 'port-race':
+                    free.side_effect = [None, ValueError('Port 4000 occupied by PID 9911')]
+                auth_services = stack.enter_context(patch.object(life, 'auth_services'))
+
+                def apply():
+                    with life.paused_backend_for_migration():
+                        self.assertEqual(stop.call_count, int(record is not None))
+                        start.assert_not_called()
+                        with self.assertRaisesRegex(ValueError, 'Another lifecycle command'):
+                            with life.locked():
+                                self.fail('Migration did not retain the lifecycle lock')
+                        if scenario == 'migration-failed':
+                            raise ValueError('Migration failed; backup preserved')
+
+                if scenario in ('migration-failed', 'port-race'):
+                    with self.assertRaisesRegex(ValueError, 'backup preserved|verified.*9911'):
+                        apply()
+                else:
+                    apply()
+
+                if scenario == 'ready':
+                    start.assert_called_once_with('backend')
+                else:
+                    start.assert_not_called()
+                if scenario in ('idle', 'migration-failed'):
+                    ready.assert_not_called()
+                auth_services.assert_not_called()
+
+    def test_restore_requires_the_expected_local_keycloak_issuer(self):
+        issuer = 'http://auth.magnum.test:8080/realms/magnum'
+        for payload, expected in (({'issuer': issuer}, True), ({'issuer': issuer + '-other'}, False)):
+            with patch.object(life.urllib.request, 'build_opener') as build:
+                opener = build.return_value
+                opener.open.return_value.__enter__.return_value.read.return_value = json.dumps(payload).encode()
+                self.assertEqual(life.keycloak_ready(), expected)
+                opener.open.assert_called_once_with(issuer + '/.well-known/openid-configuration', timeout=3)
+        with patch.object(life.urllib.request, 'build_opener') as build:
+            build.return_value.open.side_effect = TimeoutError()
+            self.assertFalse(life.keycloak_ready())
+
+    def test_hidden_listener_blocks_migration_without_exposing_process_args(self):
+        with patch.object(life, 'listeners', return_value=[]), patch.object(life.socket, 'create_connection'):
+            with self.assertRaisesRegex(ValueError, 'PID.*unavailable to this account'):
+                life.require_migration_port_free()
+
     def test_real_owned_group_stops_while_independent_test_group_survives(self):
         # These are inert test-only processes: no real ports, DBs, Docker or Magnum servers.
         script=self.root/'fixture.py'
@@ -247,7 +323,7 @@ class ShellCommandsTest(unittest.TestCase):
         command=['bash',str(self.root/'migrate_magnum_safely')]
         help_result=subprocess.run(command+['--help'],capture_output=True,text=True)
         self.assertEqual(help_result.returncode,0)
-        self.assertIn('starts Phoenix',help_result.stdout)
+        self.assertIn('Unmanaged listeners',help_result.stdout)
         for args in ([],['--yes']):
             result=subprocess.run(command+args,input='MIGRATE scheduler_api_dev\n',capture_output=True,text=True)
             self.assertNotEqual(result.returncode,0)

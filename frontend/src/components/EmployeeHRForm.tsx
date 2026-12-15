@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import useModalDialog from '../hooks/useModalDialog'
-export type HRRecord = { employee_id: number; period_id: number; first_name: string; last_name: string; classification: string; ends_on?: string | null; phone?: string | null; email?: string | null; home_address?: string | null }
+import AddressFields from './AddressFields'
+import { addressErrors, addressFromFields } from '../utils/address'
+import type { Address, AddressErrors } from '../utils/address'
+
+export type HRRecord = { employee_id: number; period_id: number; first_name: string; last_name: string; classification: string; ends_on?: string | null; phone?: string | null; email?: string | null; home_address?: string | null; home_address_details?: Address }
 export type HRShop = { id: number; name: string }
 export type HRAction = 'create' | 'contact' | 'classification' | 'assign' | 'end' | 'terminate' | 'rehire'
 const classifications = ['detailer', 'shop_manager', 'business_manager', 'business_owner']
@@ -31,6 +35,14 @@ export default function EmployeeHRForm({ action, businessId, employee, shops, as
   const controller = useRef(new AbortController())
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [legacyEdited, setLegacyEdited] = useState(false)
+  const [includeHome, setIncludeHome] = useState(!!employee?.home_address_details)
+  const [home, setHome] = useState<Address>(employee?.home_address_details ?? { country_code: 'US' })
+  const [homeErrors, setHomeErrors] = useState<AddressErrors>({})
+  const editingContact = action === 'contact' || action === 'create'
+  useEffect(() => {
+    if (Object.keys(homeErrors).length) dialog.current?.querySelector<HTMLElement>('[aria-invalid=true]')?.focus()
+  }, [homeErrors, dialog])
   useEffect(() => {
     const abort = new AbortController()
     controller.current = abort
@@ -39,6 +51,13 @@ export default function EmployeeHRForm({ action, businessId, employee, shops, as
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (locked.current) return
+    if (editingContact && includeHome) {
+      const issues = addressErrors(home, true)
+      if (Object.keys(issues).length) {
+        setHomeErrors(issues)
+        return
+      }
+    }
     locked.current = true; setBusy(true); setError('')
     const form = new FormData(event.currentTarget)
     const value = (name: string) => String(form.get(name) ?? '').trim()
@@ -54,7 +73,13 @@ export default function EmployeeHRForm({ action, businessId, employee, shops, as
       if (!me.ok || !session.authenticated || typeof session.csrf_token !== 'string') { if (!signal.aborted) onDenied(message(401, '')); return }
       const base = `/api/admin/businesses/${businessId}/employees`
       const path = employee ? `${base}/${employee.employee_id}/periods/${employee.period_id}` : base
-      const contacts = Object.fromEntries(['first_name', 'last_name', 'phone', 'email', 'home_address'].map(k => [k, value(k)]))
+      const contacts = {
+        ...Object.fromEntries(['first_name', 'last_name', 'phone', 'email'].map(k => [k, value(k)])),
+        ...(action === 'create' || legacyEdited
+          ? { home_address: value('home_address') } : {}),
+        ...(includeHome && home !== employee?.home_address_details ? { home_address_details: addressFromFields(home) } : {}),
+        ...(!includeHome && employee?.home_address_details ? { home_address_details: null } : {}),
+      }
       let requests: { path: string; method: string; body: object }[]
       if (action === 'create') requests = [{ path: base, method: 'POST', body: { ...contacts, classification: value('classification'), starts_on: value('starts_on') } }]
       else if (action === 'contact') requests = [{ path: `${path}/contact`, method: 'PATCH', body: contacts }]
@@ -113,7 +138,17 @@ export default function EmployeeHRForm({ action, businessId, employee, shops, as
           <label>Last name<input name="last_name" required maxLength={100} defaultValue={employee?.last_name ?? ''} /></label>
           <label>Phone<input name="phone" type="tel" maxLength={32} defaultValue={employee?.phone ?? ''} /></label>
           <label>Email<input name="email" type="email" maxLength={320} defaultValue={employee?.email ?? ''} /></label>
-          <label>Home address<textarea name="home_address" maxLength={1000} defaultValue={employee?.home_address ?? ''} /></label>
+          {employee?.home_address && <label>Original home address<textarea name="home_address" maxLength={1000} defaultValue={employee.home_address} onChange={() => setLegacyEdited(true)} /></label>}
+          <label className="address-toggle"><input type="checkbox" checked={includeHome} onChange={event => {
+            setIncludeHome(event.target.checked)
+            setHomeErrors({})
+          }} />Include a structured home address</label>
+          {!includeHome && employee?.home_address_details && <p role="status">Saving will clear the structured home address for this employment period.</p>}
+          {includeHome && <AddressFields legend="Home address" hint="Private to HR for this employment period."
+            value={home} error={field => homeErrors[field]} onChange={next => {
+              setHome(next)
+              setHomeErrors({})
+            }} />}
         </>}
         {(action === 'create' || action === 'classification') && <label>Employment classification<select name="classification" defaultValue={employee?.classification ?? 'detailer'}>{classifications.map(c => <option key={c} value={c}>{c.replaceAll('_', ' ')}</option>)}</select></label>}
         {action === 'classification' && <label><input type="checkbox" required />I confirm this classification change; it does not change role grants.</label>}

@@ -4,7 +4,7 @@ defmodule SchedulerApi.Employment.HTTPWrites do
   alias SchedulerApi.{Authorization, Repo}
   alias SchedulerApi.Organizations.Business
   alias SchedulerApi.Employment.{HR, EmploymentRecord, ShopAssignment}
-  @contacts ~w(first_name last_name phone email home_address)
+  @contacts ~w(first_name last_name phone email home_address home_address_details)
   def run(action, credential, user, path, body, query) do
     with {:ok, business_id} <- id(path["business_id"]),
          :ok <- Authorization.authorize(user, :employment_manage, %Business{id: business_id}),

@@ -41,6 +41,91 @@ defmodule SchedulerApiWeb.BusinessOnboardingControllerTest do
       else: put(conn, c.path, Jason.encode!(body))
   end
 
+  test "private street search binds a selection to the Owner, country and search session", c do
+    path = c.path <> "/address-lookup"
+    c = %{c | path: path}
+    token = Ecto.UUID.generate()
+    body = %{"country" => "MX", "session" => token, "input" => "Calle Ejemplo"}
+    assert write(c, :post, body).status == 503
+    Application.put_env(:scheduler_api, :places_key, "fixture")
+
+    adapter = fn req ->
+      assert Req.Request.get_header(req, "x-goog-api-key") == ["fixture"]
+      assert req.url.host == "places.googleapis.com"
+
+      result =
+        case req.method do
+          :post ->
+            assert req.url.path == "/v1/places:autocomplete"
+            assert Jason.decode!(req.body)["sessionToken"] == token
+            assert Jason.decode!(req.body)["includedRegionCodes"] == ["mx"]
+
+            %{
+              "suggestions" => [
+                %{
+                  "placePrediction" => %{
+                    "placeId" => "fixture1",
+                    "text" => %{"text" => "Calle Ejemplo"}
+                  }
+                }
+              ]
+            }
+
+          :get ->
+            assert req.url.path == "/v1/places/fixture1"
+            assert URI.decode_query(req.url.query)["sessionToken"] == token
+
+            %{
+              "addressComponents" => [
+                %{"shortText" => "MX", "types" => ["country"]},
+                %{"longText" => "01000", "types" => ["postal_code"]},
+                %{"longText" => "Calle Ejemplo", "types" => ["route"]}
+              ]
+            }
+        end
+
+      {req, Req.Response.new(status: 200, body: result)}
+    end
+
+    Process.put(SchedulerApi.PlacesFixture, adapter)
+
+    Application.put_env(:scheduler_api, :places_test_transport,
+      adapter: SchedulerApi.PlacesFixture
+    )
+
+    on_exit(fn ->
+      Application.delete_env(:scheduler_api, :places_key)
+      Application.delete_env(:scheduler_api, :places_test_transport)
+    end)
+
+    assert write(c, :post, body, csrf: false).status == 403
+
+    assert write(
+             %{c | path: String.replace(path, "/#{c.shop.business_id}/", "/99999999/")},
+             :post,
+             body
+           ).status == 403
+
+    assert write(c, :post, %{body | "country" => "FR"}).status == 422
+    resp = write(c, :post, body)
+    assert get_resp_header(resp, "cache-control") == ["no-store"]
+    [%{"selection" => choice, "label" => "Calle Ejemplo"}] = json_response(resp, 200)["data"]
+    details = body |> Map.delete("input") |> Map.put("selection", choice)
+    assert write(c, :post, %{details | "session" => Ecto.UUID.generate()}).status == 422
+
+    assert json_response(write(c, :post, details), 200)["data"] == %{
+             "country_code" => "MX",
+             "postal_code" => "01000",
+             "address_line1" => "Calle Ejemplo"
+           }
+
+    Process.put(SchedulerApi.PlacesFixture, fn req ->
+      {req, Req.Response.new(status: 429, body: "private provider error")}
+    end)
+
+    assert json_response(write(c, :post, body), 503) == %{"error" => "lookup_unavailable"}
+  end
+
   test "private authenticated Owner API starts, saves and resumes without side effects", c do
     assert get(build_conn(), c.path).status == 401
     assert write(c, :post, %{}, csrf: false).status == 403

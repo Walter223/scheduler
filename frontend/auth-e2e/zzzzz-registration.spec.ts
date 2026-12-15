@@ -1,3 +1,4 @@
+import { fillAddress } from './pages/address'
 import {join} from 'node:path'
 import {homedir} from 'node:os'
 import {captureRoot} from '../ci/capture-root'
@@ -97,12 +98,12 @@ test('fresh browser registration stays in Keycloak; verified pending signup crea
  await capture('06-workspace')
  await advance('Locations')
  await button('Save and continue').click()
- await expect(field('Shop address')).toBeFocused()
- await expect(setup.getByText('Enter the shop address.',{exact:true})).toBeVisible()
+ await expect(field('Street address')).toBeFocused()
+ await expect(setup.getByText('Enter the street address.',{exact:true})).toBeVisible()
  await capture('07-validation')
  const firstZone=setup.getByRole('combobox',{name:'Location timezone'}).first()
  await expect(firstZone).toHaveValue('America/New_York')
- await field('Shop address').fill('141 Fictional Drive, Phoenix')
+ await fillAddress(setup, '141 Fictional Drive', 'Shop address', 'Phoenix', 'AZ', '85004')
  await firstZone.fill('arizona')
  await firstZone.press('ArrowDown')
  await firstZone.press('Enter')
@@ -110,7 +111,7 @@ test('fresh browser registration stays in Keycloak; verified pending signup crea
  await button('Add another planned location').click()
  const coast=setup.getByRole('group',{name:'Location 2',exact:true})
  await coast.getByLabel('Location name').fill('Coast studio')
- await coast.getByLabel('Shop address').fill('142 Fictional Drive, Los Angeles')
+ await fillAddress(coast, '142 Fictional Drive', 'Shop address', 'Los Angeles', 'CA', '90001')
  await coast.getByRole('combobox',{name:'Location timezone'}).fill('los angeles')
  await setup.getByRole('option',{name:/Pacific .* Los Angeles/}).click()
  await advance('Your team')

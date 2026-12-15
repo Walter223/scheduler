@@ -2,9 +2,12 @@ import {useId,useRef,useEffect,useLayoutEffect} from 'react'
 import type {TimezoneCatalog} from './useTimezones'
 import TimezonePicker from './TimezonePicker'
 import './location-editor.css'
+import type {Lookup} from './PlaceSearch'
+import AddressFields from './AddressFields'
+import { legacyAddressOnly } from './locationDraft'
 import type {Location,Defaults,Mobile,LocationErrors} from './locationDraft'
 export type {Location,Defaults,Mobile,LocationErrors} from './locationDraft'
-export default function LocationEditor({locations,defaults,shops,disabled,errors,onChange,onDefaults,catalog,referencedBy}:{locations:Location[];defaults:Defaults;shops:{id:number;name:string;timezone:string}[];disabled:boolean;errors:LocationErrors;onChange:(l:Location[])=>void;onDefaults:(d:Defaults)=>void;catalog:TimezoneCatalog;referencedBy?:(key:string)=>string}){
+export default function LocationEditor({lookup,locations,defaults,shops,disabled,errors,onChange,onDefaults,catalog,referencedBy}:{lookup?:Lookup;locations:Location[];defaults:Defaults;shops:{id:number;name:string;timezone:string}[];disabled:boolean;errors:LocationErrors;onChange:(l:Location[])=>void;onDefaults:(d:Defaults)=>void;catalog:TimezoneCatalog;referencedBy?:(key:string)=>string}){
  const id=useId(),root=useRef<HTMLDivElement>(null)
  const focusAdded=useRef(false)
  useLayoutEffect(()=>{
@@ -31,7 +34,29 @@ export default function LocationEditor({locations,defaults,shops,disabled,errors
   return <fieldset disabled={disabled} key={l.key} aria-label={`Location ${i+1}`}><legend>{i===0?'Your first location':`Location ${i+1}`}{l.existing_shop_id?' · Existing shop':' · Proposed location'}</legend>
    <label>Location name<input id={id+'-shop-'+i} maxLength={255} value={l.name} placeholder="For example, North Studio" aria-invalid={!!error('name')} aria-describedby={error('name')?`${id}-${i}-name`:undefined} onChange={e=>update(i,{...l,name:e.target.value})}/></label>{note('name')}
    <fieldset className="location-modes"><legend>How will customers receive services?</legend>{[['in_shop','At our shop','Customers bring their vehicle to you.'],['mobile','We travel to customers','Plan the areas your mobile team serves.'],['both','Both','Offer in-shop service and plan mobile work.']].map(([value,title,description])=><label key={value} data-selected={model===value}><input type="radio" name={`${id}-${i}-model`} value={value} checked={model===value} onChange={()=>update(i,{...l,operating_model:value})}/><span><strong>{title}</strong><small>{description}</small></span></label>)}</fieldset>{note('operating_model')}
-   <div className="location-fields"><div><label>{model==='mobile'?'Dispatch / base address':'Shop address'}<input maxLength={1000} autoComplete="street-address" value={l.address||''} aria-invalid={!!error('address')} aria-describedby={`${id}-${i}-address-hint${error('address')?` ${id}-${i}-address`:''}`} onChange={e=>{const next={...l};if(e.target.value)next.address=e.target.value;else delete next.address;update(i,next)}}/></label><small id={`${id}-${i}-address-hint`}>{model==='mobile'?'Where your team starts. A base address is required to finish this draft.':'Where customers will bring their vehicle.'}</small>{note('address')}</div><div><TimezonePicker helpText="Search by city or region. This choice stays in your plan." label="Location timezone" value={l.timezone??defaults.timezone??''} error={error('timezone')} catalog={catalog} onChange={timezone=>update(i,{...l,timezone})} />
+   {l.address && <div className="previous-address">
+     <strong>Original address</strong>
+     <p>{l.address}</p>
+     <small>This earlier entry has no assigned purpose. It stays private.</small>
+     {legacyAddressOnly(l) && <button type="button" className="admin-button" onClick={() => update(i, {
+       ...l, [model === 'mobile' ? 'dispatch_address' : 'shop_address']: { country_code: 'US' }
+     })}>Enter structured addresses</button>}
+     {note('address')}
+   </div>}
+   {!legacyAddressOnly(l) && (['shop_address', 'dispatch_address'] as const).map(purpose => {
+     const shop = purpose === 'shop_address'
+     const active = shop ? model !== 'mobile' : model !== 'in_shop'
+     const value = l[purpose]
+     if (!active && !value) return null
+     const legend = shop ? 'Shop address' : 'Private dispatch base'
+     const fields = <AddressFields lookup={active ? lookup : undefined} key={purpose} legend={legend}
+       hint={shop ? 'Where customers bring their vehicle. This draft is unpublished.' : 'Private location for mobile planning. Never shown to customers.'}
+       value={value ?? { country_code: 'US' }}
+       error={field => error(purpose + '.' + field)}
+       onChange={address => update(i, { ...l, [purpose]: address })} />
+     return active ? fields : <details key={purpose}><summary>{legend} · kept for later</summary>{fields}</details>
+   })}
+   <div className="location-fields"><div><TimezonePicker helpText="Search by city or region. This choice stays in your plan." label="Location timezone" value={l.timezone??defaults.timezone??''} error={error('timezone')} catalog={catalog} onChange={timezone=>update(i,{...l,timezone})} />
     {defaults.timezone && l.timezone !== undefined && <button type="button" className="admin-button" onClick={()=>{
       const next={...l}
       delete next.timezone

@@ -1,6 +1,6 @@
 # Magnum: UX, activation, addresses and full-business QA
 
-Repository audit on 2026-12-11, updated for UX-E.1 on 2026-12-12.
+Repository audit on 2026-12-11, updated for DATA-1A on 2026-12-13.
 This proposal tracks the implemented signup and **draft-only** setup experience. No publication, address schema, add-on or permission change
 is approved or implemented by this document. Source implementation takes precedence
 over older milestone documentation and roadmap statements.
@@ -11,7 +11,7 @@ over older milestone documentation and roadmap statements.
 |---|---|---|
 | Identity and signup | `/platform` → `/signup`; signup-purpose Keycloak registration/login, verified browser-bound proof, atomic business/first-shop/membership/Owner creation; named success, then ordinary login. [Signup](../frontend/SIGNUP.md), [Provisioning](../backend/BUSINESS_PROVISIONING.md). | Signup establishes ownership, not a configured/published booking business. Email verification needs working SMTP/Mailpit. Existing Owners may create independent businesses. |
 | Setup | `/setup/:businessId`, shared progress/navigation, explicit Save, refresh/resume, revision/UUID receipts, metadata audits, Owner-only authorization. [Workflow](../backend/lib/scheduler_api/business_onboarding.ex). | `completed` is terminal **draft review**, always `published=false`. No apply or publish endpoint. Field guidance supplements coarse server errors. Beginning Setup and provisioning remain separate operations. |
-| Locations | Stable proposed location keys, first-shop ID reference, timezone, plain-text address, in-shop/mobile/both, inherited defaults and mobile planning. | Operational [Shop](../backend/lib/scheduler_api/organizations/shop.ex) has no address, hours or mobile configuration. Draft service areas are text, not geographic coverage. |
+| Locations | Stable proposed location keys, first-shop ID reference, timezone, manual structured shop and private base addresses with legacy text retained, in-shop/mobile/both, inherited defaults and mobile planning. | Operational [Shop](../backend/lib/scheduler_api/organizations/shop.ex) has no address, hours or mobile configuration. Draft service areas are text, not geographic coverage. |
 | Services and vehicles | Business-owned `services` and `vehicle_sizes`; shop-owned `service_prices` with exact cents and **per-vehicle** positive duration. Tenant composite FKs/unique indexes. [Catalog](../backend/lib/scheduler_api/catalog.ex). | Several mutation helpers implicitly use the default tenant; they are not a secure general catalog administration/application API. No add-on relationships, publication/version or offering-status model. |
 | Service drafts | Custom categories, names/descriptions, positive USD prices, one shared duration with shop overrides, delivery modes and stable references. [Validator](../backend/lib/scheduler_api/business_onboarding/catalog_validation.ex). | Draft cannot set duration per vehicle category. Bounds are 100 services, 20 categories, 20 locations and 64 KB requests—not unlimited. Cards disclose overrides separately. Incomplete service rows cannot be persisted as valid drafts; an empty service list may be deferred but cannot pass Services. |
 | Booking | Default Magnum shop catalog → availability → appointment; price/duration snapshots, locks, exclusion constraints, 30-minute buffer. [Availability](../backend/lib/scheduler_api/appointments/availability.ex). | Public controllers have no tenant-specific booking resolver. Availability still uses Denver, 09:00–18:00, Sunday closure, 30-minute slots, 90-day horizon. A shop timezone alone does not change those policies. |
@@ -62,16 +62,14 @@ different timezone settings and only one live shop.
 
 ### DATA-1 decisions to review
 
-The same draft address field currently changes meaning between a storefront and
-a mobile base. A combined location has only one field. Dispatch can point to a
-different draft key, and free-text service areas have no distance or boundary
-semantics. Do not infer permission to publish a home dispatch address from a mode
-switch. Keep any existing free text for Owner review, without guessing countries,
-coordinates or missing fields.
+[DATA-1A](structured-addresses.md) implemented manual US, Canadian and Mexican
+entry for Owner location proposals and separately authorized HR contacts. Shop
+destinations and private dispatch bases are distinct. Existing text stays unparsed.
+The dispatch key and free-text areas still have no routing or distance semantics.
 
-- Start with a reusable, country-aware manual address form. Distinguish public
-  shop directions, private dispatch and customer-owned destinations in Phoenix.
-  Decide launch countries, whether a dispatch base can also be public, access to
+- Before publication, require an explicitly reviewed shop destination. Never
+  publish a dispatch base or infer consent from a service mode.
+  Decide supported booking countries, access to
   unit/gate notes, and separate retention periods for search, saved addresses,
   receipts and booking history. Exclude employee home addresses entirely.
 - Snapshot the approved service destination under the appointment's tenant at

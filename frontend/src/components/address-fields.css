@@ -1,0 +1,46 @@
+.admin-shell fieldset.address-fields {
+  min-inline-size: 0;
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+}
+.admin-shell .address-fields legend {
+  font-weight: 650;
+  color: var(--admin-text);
+}
+.admin-shell .address-fields > p {
+  font-size: .875rem;
+  margin: 0 0 14px;
+  color: var(--admin-muted);
+}
+.admin-shell .address-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
+}
+.admin-shell .address-grid > div { grid-column: span 2; min-width: 0; }
+.admin-shell .address-grid .address-district,
+.admin-shell .address-grid .address-municipality { grid-column: span 3; }
+.admin-shell .address-fields .address-grid label { display: block; margin: 0 0 6px; }
+.admin-shell .address-grid :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  scroll-margin-block: 80px;
+}
+.admin-shell .address-grid small { display: block; margin-top: 5px; color: var(--admin-muted); }
+.admin-shell .address-grid small[role=alert] { color: var(--admin-danger); }
+.admin-shell .address-grid [aria-invalid=true] { border-color: var(--admin-danger); }
+.admin-shell .employee-hr-dialog .address-fields { margin: 16px 0; }
+.admin-shell .employee-hr-dialog label.address-toggle { flex-direction: row; align-items: center; }
+@container (max-width: 650px) {
+  .admin-shell .address-grid > div { grid-column: span 3; }
+}
+@container (max-width: 440px) {
+  .admin-shell .address-fields .address-grid > div { grid-column: 1 / -1; }
+  .admin-shell .address-grid :is(input, select) { font-size: 16px; min-height: 44px; }
+}
+.admin-shell .places-search { margin-block: 10px; }
+.admin-shell .places-results { border: 1px solid var(--admin-border); border-radius: 8px; padding: 12px; margin-top: 8px; }
+.admin-shell .places-results ul { padding: 0; list-style: none; }
+.admin-shell .places-results li button { text-align: start; white-space: normal; overflow-wrap: anywhere; }
+.admin-shell .places-attribution { display: block; height: 18px; width: auto; margin: 10px 10px 5px; }

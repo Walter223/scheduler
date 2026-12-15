@@ -63,6 +63,7 @@ defmodule SchedulerApiWeb.Router do
 
   scope "/api/admin/businesses/:business_id", SchedulerApiWeb do
     pipe_through :admin_write
+    post "/onboarding/address-lookup", PlacesController, :lookup, log: false
     post "/onboarding", BusinessOnboardingController, :create, log: false
     post "/onboarding/guide", BusinessOnboardingController, :guide_update, log: false
     put "/onboarding", BusinessOnboardingController, :update, log: false

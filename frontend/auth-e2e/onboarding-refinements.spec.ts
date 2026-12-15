@@ -1,3 +1,4 @@
+import { fillAddress } from './pages/address'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { mkdirSync, readFileSync } from 'node:fs'
@@ -44,7 +45,7 @@ test('Owner can correct a private multi-location plan and safely cancel a busine
   await capture('01-zones')
   await zone.press('Escape')
   await first.getByLabel('Location name').fill('Harbor')
-  await first.getByLabel('Shop address').fill('101 Fictional Avenue')
+  await fillAddress(first, '101 Fictional Avenue')
   await button('Add another planned location').click()
   const second = group('Location 2')
   await expect(second.getByLabel('Location name')).toBeFocused()
@@ -56,7 +57,7 @@ test('Owner can correct a private multi-location plan and safely cancel a busine
   await expect(assignments.getByRole('checkbox')).toHaveCount(1)
   await button('Go to Locations').click()
   await second.getByLabel('Location name').fill('Mountain')
-  await second.getByLabel('Shop address').fill('102 Fictional Avenue')
+  await fillAddress(second, '102 Fictional Avenue')
   await second.getByRole('combobox',{name:'Location timezone'}).fill('America/Phoenix')
   await button('Your team').click()
   await expect(person.getByLabel('Full name')).toHaveValue('Jay Sample')

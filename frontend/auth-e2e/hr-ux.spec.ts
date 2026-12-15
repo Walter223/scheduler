@@ -77,6 +77,10 @@ test('real Owner HR table, responsive drawer, nested modal focus and retained hi
   await admin.employees.getByRole('button',{name:'Create employee',exact:true}).click()
   await capture('create-form',390)
   await capture('create-form',320)
+  await form.getByLabel('Include a structured home address').check()
+  await form.getByLabel('Country').selectOption('MX')
+  await form.getByLabel('Municipality or borough').focus()
+  for (const width of [320,390,768,1440]) await capture('structured-home',width)
   await page.keyboard.press('Escape')
   await expect(admin.employees.getByRole('button',{name:'Create employee',exact:true})).toBeFocused()
   // Display-only stress in this disposable browser; no database mutation.

@@ -10,11 +10,12 @@ import CatalogEditor, { CatalogReview } from './CatalogEditor'
 import type { CatalogDraft, ServiceDraft } from './CatalogEditor'
 import type { StaffProposal } from './StaffEditor'
 import LocationEditor from './LocationEditor'
+import { formatAddress } from '../utils/address'
 import { useTimezones } from './useTimezones'
-import {assignableLocations,locationErrors,cleanLocationInputs} from './locationDraft'
+import {assignableLocations,locationErrors,cleanLocationInputs,legacyAddressOnly} from './locationDraft'
 import type {Location,Defaults,LocationErrors} from './LocationEditor'
 type Proposal = { locations: Location[]; defaults: Defaults; employees: StaffProposal[]; services: ServiceDraft[]; catalog: CatalogDraft; branding: Record<string, unknown> }
-type Draft = { revision: number; schema_version: number; state: string; proposal: Proposal; applied: {shops: {id: number; name: string; timezone: string}[]} }
+type Draft = { address_lookup_enabled?: boolean; revision: number; schema_version: number; state: string; proposal: Proposal; applied: {shops: {id: number; name: string; timezone: string}[]} }
 const states:readonly string[] = onboardingStates
 // Legacy proposals are only adapted in memory. Missing description/shop scope must
 // be explicitly completed; no catalog/domain record or stored receipt is rewritten.
@@ -305,7 +306,7 @@ export default function SetupWorkspace({ businessId }: { businessId: number }) {
           })}</ul>
           <p>You can add more locations in the next step. Saving won’t create a second shop.</p>
         </>}
-        {tab === 'Locations' && <LocationEditor locations={proposal.locations} defaults={proposal.defaults} shops={draft.applied.shops}
+        {tab === 'Locations' && <LocationEditor lookup={draft.address_lookup_enabled && !locked ? {path:path + '/address-lookup', denied} : undefined} locations={proposal.locations} defaults={proposal.defaults} shops={draft.applied.shops}
           disabled={locked} errors={errors} catalog={catalog} referencedBy={key=>locationReferences(proposal,key)}
           onChange={locations => { setErrors({}); edit({...proposal, locations}) }}
           onDefaults={defaults => { setErrors({}); edit({...proposal, defaults}) }} />}
@@ -371,7 +372,12 @@ function SetupReview({proposal, confirmed, finished, dirty, onSelect, locked}: {
         const mode = l.operating_model || proposal.defaults.operating_model
         return <article key={l.key}>
           <strong>{l.name}</strong>
-          <p>{l.address || 'Address missing'} · {(l.timezone ?? proposal.defaults.timezone) || 'Timezone missing'} · {modes[mode || ''] || 'Choose how you work'}</p>
+          <p>{(l.timezone ?? proposal.defaults.timezone) || 'Timezone missing'} · {modes[mode || ''] || 'Choose how you work'}</p>
+          {l.address && <p>Original address (private) · {l.address}</p>}
+          {!legacyAddressOnly(l) && <>
+            {mode !== 'mobile' && <p>Shop address · {l.shop_address ? formatAddress(l.shop_address) : 'Address missing'}</p>}
+            {mode !== 'in_shop' && <p>Private dispatch base · {l.dispatch_address ? formatAddress(l.dispatch_address) : 'Address missing'}</p>}
+          </>}
           {mode !== 'in_shop' && <p>Areas: {mobile.service_areas?.join(', ') || 'Not specified'} · Starts at {mobile.dispatch_source === 'this_location' ? l.name : shop(mobile.dispatch_location_key)} · Travel time: {mobile.travel_buffer_minutes ?? '—'} min</p>}
         </article>
       })}

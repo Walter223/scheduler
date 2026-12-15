@@ -163,15 +163,17 @@ The development launcher injects the existing local OIDC configuration without p
 python3 scripts/dev-backend.py --check  # Read-only target/schema/OIDC preflight
 python3 scripts/dev-backend.py          # Refuses pending migrations or occupied port 4000
 
-# Explicit development-only opt-in, after reviewing pending migrations and with 4000 free:
+# Explicit development-only opt-in, after reviewing pending migrations:
 python3 scripts/dev-backend.py --migrate --confirm-database scheduler_api_dev
 ```
 
 The migration opt-in verifies the actual loopback database, creates and fully decodes
 a private custom-format backup under ignored `.local/backups/`, applies Ecto migrations,
-and compares original table data before starting Phoenix. It refuses test/CI,
-DATABASE_URL/remote targets and unknown applied migration versions. It never stops
-an existing server. See [authentication startup safeguards](backend/AUTHENTICATION.md#development-schema-and-backup-safeguards).
+and compares original table data. It refuses test/CI, DATABASE_URL/remote targets
+and unknown applied migration versions. It can pause a verified launcher-owned
+Phoenix and restore it after verification if Keycloak is reachable. An unmanaged
+listener is preserved and reported. For interactive confirmation and recovery
+steps, see [development commands](docs/development-commands.md#explicit-migration-separate-operation).
 
 ```bash
 # Terminal 2 — repository root
