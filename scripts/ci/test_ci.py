@@ -104,6 +104,38 @@ class GateTest(unittest.TestCase):
                 self.assertEqual(runner.main(),1)
             self.assertEqual(json.loads((root/'ci-artifacts/browser/result.json').read_text())['status'],'failed')
 
+    def test_browser_diagnostics_use_failure_site_or_test_declaration(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            data = {
+                'total': 4, 'failed': 3, 'skipped': 0, 'status': 'failed',
+                'tests': [
+                    {'test': 'admin.spec.ts:18', 'status': 'failed', 'failureLocation': 'admin.spec.ts:35'},
+                    {'test': 'booking.spec.ts:10', 'status': 'timedOut', 'failureLocation': 'https://private.invalid/token'},
+                    {'test': 'interrupted.spec.ts:50', 'status': 'interrupted', 'error': 'confidential-canary'},
+                    {'test': 'passed.spec.ts:33', 'status': 'passed'},
+                ],
+            }
+            command = f"from pathlib import Path; import os; (Path(os.environ['MAGNUM_CI_REPORT_DIR'])/'browser.json').write_text({json.dumps(data)!r})"
+            summary = io.StringIO()
+            args = ['run.py', '--kind', 'browser', 'nightly-authenticated', '--', sys.executable, '-c', command]
+            with contextlib.redirect_stdout(summary), patch.object(runner, 'ROOT', root), \
+                 patch.object(sys, 'argv', args), patch.dict(os.environ, {'GITHUB_STEP_SUMMARY': ''}):
+                self.assertEqual(runner.main(), 1)
+            report = json.loads((root/'ci-artifacts/nightly-authenticated/result.json').read_text())
+            self.assertEqual(report['failure_locations'], ['admin.spec.ts:35', 'booking.spec.ts:10', 'interrupted.spec.ts:50'])
+            steps = json.dumps({'authenticated': {'outcome': 'failure'}})
+            nightly_result = subprocess.run([sys.executable, str(ROOT/'scripts/ci/nightly_report.py')],
+                                            cwd=root, env={**os.environ, 'MAGNUM_NIGHTLY_STEPS': steps},
+                                            text=True, capture_output=True)
+            self.assertEqual(nightly_result.returncode, 1)
+            for output in (summary.getvalue(), nightly_result.stdout):
+                self.assertIn('`admin.spec.ts:35` (test_failure)', output)
+                self.assertIn('`booking.spec.ts:10` (timeout)', output)
+                self.assertIn('`interrupted.spec.ts:50` (interrupted)', output)
+                for redacted in ('private.invalid', 'confidential-canary', 'passed.spec.ts'):
+                    self.assertNotIn(redacted, output)
+
     def test_no_raw_auth_data_in_exporter(self):
         reporter=(ROOT/'frontend/ci/reporter.ts').read_text()
         for forbidden in ('result.error.message','test.title','result.attachments'):

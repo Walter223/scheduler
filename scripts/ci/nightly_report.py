@@ -5,6 +5,8 @@ import os
 from pathlib import Path
 import sys
 
+from run import browser_failures
+
 SETUP=('toolchain','apt_sources','chromium','auth_setup')
 SUITES=('api','anonymous','authenticated')
 
@@ -60,6 +62,13 @@ def main():
     summary='## Nightly setup and test classification\n\n| Stage | Kind | Outcome | Classification |\n|---|---|---|---|\n'
     summary+=''.join(f"| {r['stage']} | {r['kind']} | {r['outcome']} | {r['category']} |\n" for r in rows)
     summary+='\nPASS: all setup and suites succeeded.\n' if passed else '\nFAIL: setup, suite execution or required evidence did not succeed. Blocked suites are not passing tests.\n'
+    for row in rows:
+        if row['kind'] != 'suite' or row['outcome'] != 'failure':
+            continue
+        failures = browser_failures(root/('nightly-'+row['stage'])/'browser.json')
+        if failures:
+            summary+=f"\n### {row['stage']} browser failures\n\n"
+            summary+=''.join(f"- `{failure['location']}` ({failure['type']})\n" for failure in failures)
     (root/'nightly-status.md').write_text(summary)
     print(summary)
     return int(not passed)

@@ -146,6 +146,13 @@ table alongside independently executed suite counts. Blocked suites are explicit
 not passes. `test_failures` can include assertions, hooks or test-runtime failures;
 use the safe browser source locations/network/screenshots to distinguish them.
 Raw authentication messages, tokens, cookies and provider URLs remain excluded.
+Browser failure summaries read the sanitized `browser.json` artifact. They show
+the assertion source location when recorded, otherwise the test declaration,
+with a fixed failure label (`test_failure`, `timeout` or `interrupted`). The
+label `test_failure` can include hook errors. A suite that times out or fails
+before a browser report is written may have only a stage-level diagnosis.
+Raw errors, stack traces, and request details stay out of the summary.
+
 Suite folders are now `nightly-api/`, `nightly-anonymous/`, `nightly-authenticated/`.
 
 Focused local checks (no Docker, services or databases):

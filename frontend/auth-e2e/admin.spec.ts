@@ -31,8 +31,14 @@ for (const kind of ['owner', 'manager', 'shop_manager', 'employee']) {
       await expect(admin.navigation.getByRole('button', { name: 'Staff schedules' })).toHaveCount(kind === 'manager' ? 0 : 1)
 
     }
+    const logout = page.waitForResponse(response =>
+      new URL(response.url()).pathname === '/auth/logout' && response.request().method() === 'POST')
     await admin.logout()
-    await expect(page.getByRole('status')).toContainText('Signed out of Magnum')
+    expect((await logout).status()).toBe(200)
+    await expect(admin.account.getByRole('status')).toContainText('Signed out of Magnum')
+    const session = await page.request.get('/api/me')
+    expect(session.ok()).toBe(true)
+    expect(await session.json()).toMatchObject({ authenticated: false })
     await expect(admin.business).toHaveCount(0)
   })
 }
