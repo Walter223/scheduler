@@ -20,6 +20,28 @@ The order follows Phoenix transitions. Back and step buttons preserve local inpu
 in the same workspace. Save draft writes the entire proposal at the current
 checkpoint. Save and continue advances after server acceptance. On a different
 step, Continue setup navigates back to the required checkpoint without writing.
+
+### UX-E.1 refinements
+
+- The highlighted step is the open editor. **Resume at** and the percentage
+  describe the last saved checkpoint. Browser departure warnings cover dirty
+  or pending edits on refresh, closing, links and business switches when supported.
+  A browser can suppress warnings or terminate a tab. Save explicitly before leaving.
+  Confirmed denial clears the draft even when edits are unsaved.
+- New locations inherit shared settings or suggest a supported browser timezone.
+  The first shop retains its existing ID and timezone until an explicit proposal.
+  Choose **Use shared timezone** to remove a location override. The same searchable
+  catalog serves every location and the shared default. No zone is silently replaced.
+- **Go to Locations** keeps the team in memory. Only configured locations can
+  receive assignments. Clear dependent requests, management scopes, assignments,
+  service selections, overrides and dispatch references before removing a location.
+- Adding a category focuses its name. A rename preserves all keyed prices.
+  Removing a priced category asks before clearing its shared and override prices.
+  Whole dollars or one or two fractional digits convert to integer cents. Invalid
+  amounts stay visible for correction. A rejected save can reopen a collapsed card.
+- The isolated acceptance journey in `auth-e2e/onboarding-refinements.spec.ts`
+  archives fictional states under `ux-e1-onboarding/<run>/` at 1440, 768 and 390 px.
+
 An explicit conflict reload keeps the section being viewed. A new visit or page
 reload resumes at the saved checkpoint. The optional guided assistant is collapsed
 until requested. Save other sections before approving a proposal that reloads the plan.
@@ -65,7 +87,8 @@ explicit discard/reload; there is no silent overwrite or merge. Session/access
 failure clears private drafts. Business changes unmount the keyed workspace and
 abort requests; late responses are ignored. Normal focus-based revalidation keeps
 the component mounted when authorized context remains valid. Nothing is stored
-in browser storage. Leaving without Save loses only explicitly marked unsaved edits.
+in browser storage. A temporary session-check failure during save retains the
+locked inputs for an identical retry. Access revalidation still fails closed.
 
 Business, Locations, Staff, Services, Branding and Review use the shared persisted
 progress/navigation mapping. Viewing is separate from completion; only authorized
@@ -90,7 +113,7 @@ checks a role box. Every card clearly says proposed; no external notifications,
 accounts, hiring or grants occur. Shop names resolve from stable keys. Removed or
 unassigned references show an explicit clear/reassign warning rather than silently
 removing intentions. Staff Review summarizes classification, assignments,
-management and scoped role requests separately. Branding remains planned; Services is described below.
+management and scoped role requests separately. Branding and Services both remain private proposals.
 
 Save/retry/conflict/reload and protected-data clearing reuse the existing workflow.
 The Staff continuation uses the existing employees→services_pricing transition;

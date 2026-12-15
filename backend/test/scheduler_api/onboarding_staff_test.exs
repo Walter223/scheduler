@@ -144,6 +144,37 @@ defmodule SchedulerApi.OnboardingStaffTest do
     end
   end
 
+  test "only configured locations accept assignments, including inherited mobile settings", c do
+    [first, second] = c.proposal["locations"]
+    mobile = Map.put(second, "operating_model", "both")
+
+    for incomplete <- [Map.delete(second, "address"), mobile] do
+      p = Map.put(c.proposal, "locations", [first, incomplete])
+
+      assert {:error, :invalid_input} =
+               Workflow.update(c.credential, c.shop.business_id, request(c, p))
+
+      assert SchedulerApi.BusinessOnboarding.Validation.valid?(
+               Map.put(p, "employees", []),
+               c.shop.business_id
+             )
+    end
+
+    p = %{
+      c.proposal
+      | "locations" => [first, mobile],
+        "defaults" => %{
+          "mobile" => %{
+            "service_areas" => ["Phoenix"],
+            "dispatch_source" => "this_location",
+            "travel_buffer_minutes" => 0
+          }
+        }
+    }
+
+    assert {:ok, _} = Workflow.update(c.credential, c.shop.business_id, request(c, p))
+  end
+
   test "renaming/reordering retains references; removing assigned shops must be resolved", c do
     p = Map.update!(c.proposal, "locations", fn [a, b] -> [b, Map.put(a, "name", "Renamed")] end)
     assert {:ok, _} = Workflow.update(c.credential, c.shop.business_id, request(c, p))

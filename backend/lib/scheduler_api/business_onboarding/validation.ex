@@ -16,7 +16,10 @@ defmodule SchedulerApi.BusinessOnboarding.Validation do
         zone?(l["timezone"]) and l["operating_model"] in @models
       end) and
       references?(p) and
-      SchedulerApi.BusinessOnboarding.StaffValidation.valid?(p["employees"], p["locations"]) and
+      SchedulerApi.BusinessOnboarding.StaffValidation.valid?(
+        p["employees"],
+        Enum.filter(effective_locations(p), &location_complete?/1)
+      ) and
       SchedulerApi.BusinessOnboarding.CatalogValidation.valid?(p) and
       SchedulerApi.BusinessOnboarding.BrandingValidation.valid?(p["branding"])
   end
@@ -41,14 +44,15 @@ defmodule SchedulerApi.BusinessOnboarding.Validation do
     end)
   end
 
-  def locations_complete?(p) do
-    Enum.all?(effective_locations(p), fn l ->
-      text?(l["address"], 1000) and
-        (l["operating_model"] == "in_shop" or
-           (is_list(l["mobile"]["service_areas"]) and l["mobile"]["service_areas"] != [] and
-              l["mobile"]["dispatch_source"] in ~w(this_location location_key) and
-              integer?(l["mobile"]["travel_buffer_minutes"], 0, 240)))
-    end)
+  def locations_complete?(p), do: Enum.all?(effective_locations(p), &location_complete?/1)
+
+  # An incomplete location may be saved for later, but cannot support staff.
+  defp location_complete?(l) do
+    text?(l["address"], 1000) and
+      (l["operating_model"] == "in_shop" or
+         (is_list(l["mobile"]["service_areas"]) and l["mobile"]["service_areas"] != [] and
+            l["mobile"]["dispatch_source"] in ~w(this_location location_key) and
+            integer?(l["mobile"]["travel_buffer_minutes"], 0, 240)))
   end
 
   defp location?(l, business_id) do

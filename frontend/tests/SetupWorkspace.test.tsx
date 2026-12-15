@@ -1,5 +1,5 @@
 import { afterEach, test, expect, vi } from 'vitest'
-import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import SetupWorkspace from '../src/components/SetupWorkspace'
 const draft = {schema_version:1,revision:0,state:'provisioning_complete',proposal:{locations:[],defaults:{},employees:[],services:[],branding:{}},applied:{shops:[{id:1,name:'Main',timezone:'America/Denver'}]}}
 afterEach(()=>{cleanup();vi.unstubAllGlobals()})
@@ -83,7 +83,8 @@ test('load failure offers retry only, and Begin setup requires a confirmed missi
 })
 
 test('solo step advances once, stays locked during save, and retries the same checkpoint after interruption', async () => {
-  const staff = {...draft,state:'employees',revision:2}
+  const staff = {...draft,state:'employees',revision:2,proposal:{...draft.proposal,
+    locations:[{key:'main',existing_shop_id:1,name:'Main',address:'1 Main',operating_model:'in_shop',timezone:'America/Denver'}]}}
   const bodies: string[] = []
   let interrupt!: () => void
   vi.stubGlobal('fetch',vi.fn(async (url:string, opts?:RequestInit) => {
@@ -108,6 +109,7 @@ test('solo step advances once, stays locked during save, and retries the same ch
   expect(bodies).toHaveLength(2)
   expect(bodies[1]).toBe(bodies[0])
   expect(JSON.parse(bodies[0])).toMatchObject({state:'services_pricing',revision:2,proposal:{employees:[]}})
+  expect(JSON.parse(bodies[0]).proposal.locations).toEqual(staff.proposal.locations)
   expect(document.activeElement).toBe(screen.getByRole('region',{name:'Services & pricing'}))
   expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('50')
 })
@@ -127,4 +129,109 @@ test('unsaved edits survive step navigation and a rejected session clears the wh
   expect(screen.queryByRole('progressbar')).toBeNull()
   expect(screen.queryByDisplayValue('Unsaved Fictional Road')).toBeNull()
   expect(screen.queryByRole('button',{name:'Begin setup'})).toBeNull()
+})
+
+test('draft navigation preserves unsaved names, excludes unfinished locations and guards linked removals',async()=>{
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>url.endsWith('/timezones')
+    ? Response.json({timezones:['America/Denver','America/Phoenix']}) : Response.json({data:draft})))
+  render(<SetupWorkspace businessId={1}/>)
+  await screen.findByText('Saved setup loaded.')
+  const leave=()=>window.dispatchEvent(new Event('beforeunload',{cancelable:true}))
+  const click=(name:string)=>fireEvent.click(screen.getByRole('button',{name}))
+  expect(leave()).toBe(true)
+  click('Locations')
+  click('Add another planned location')
+  click('Your team')
+  click('Add proposed employee')
+  fireEvent.change(screen.getByLabelText('Full name'),{target:{value:'Alex Sample'}})
+  expect(screen.queryByLabelText('New location')).toBeNull()
+  expect(screen.getByText(/Finish a location/)).toBeTruthy()
+  click('Go to Locations')
+  const change=(label:string,value:string)=>fireEvent.change(screen.getAllByLabelText(label)[1],{target:{value}})
+  change('Location name','East')
+  change('Shop address','2 Fictional Way')
+  change('Location timezone','America/Phoenix')
+  click('Your team')
+  fireEvent.click(screen.getByLabelText('East'))
+  click('Go to Locations')
+  change('Location name','Renamed')
+  expect(screen.getByRole('button',{name:'Remove planned location Renamed'})).toHaveProperty('disabled',true)
+  fireEvent.focus(window)
+  click('Your team')
+  expect(screen.getByLabelText('Full name')).toHaveProperty('value','Alex Sample')
+  const assigned = within(screen.getByRole('group',{name:'Proposed shop assignments'})).getByLabelText('Renamed')
+  expect(assigned).toHaveProperty('checked',true)
+  fireEvent.click(screen.getByText(/Management & account access/))
+  const manage = within(screen.getByRole('group',{name:'Shop management responsibility'})).getByLabelText('Renamed')
+  fireEvent.click(manage)
+  expect(assigned).toHaveProperty('disabled',true)
+  fireEvent.click(manage)
+  expect(assigned).toHaveProperty('disabled',false)
+  expect(leave()).toBe(false)
+  fireEvent.click(assigned)
+  click('Go to Locations')
+  click('Remove planned location Renamed')
+  click('Your team')
+  expect(screen.queryByLabelText('Renamed')).toBeNull()
+})
+
+test('unavailable session check keeps edits locked for retry, confirmed denial clears them',async()=>{
+  let attempt=0
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>url==='/api/me'
+    ? new Response(null,{status:++attempt===1 ? 503 : 403}) : Response.json({data:draft})))
+  render(<SetupWorkspace businessId={1}/>)
+  await screen.findByText('Saved setup loaded.')
+  fireEvent.click(screen.getByRole('button',{name:'Locations'}))
+  fireEvent.change(screen.getByLabelText('Location name'),{target:{value:'Private name'}})
+  fireEvent.click(screen.getByRole('button',{name:'Save draft'}))
+  const retry=await screen.findByRole('button',{name:'Retry identical save'})
+  expect(screen.getByLabelText('Location name')).toHaveProperty('value','Private name')
+  fireEvent.click(retry)
+  await screen.findByText(/Setup access is no longer available/)
+  expect(screen.queryByDisplayValue('Private name')).toBeNull()
+  expect(window.dispatchEvent(new Event('beforeunload',{cancelable:true}))).toBe(true)
+})
+
+test('empty services can be deferred, a rejected advance stays at Services with a clear next action',async()=>{
+  const original={...draft,state:'services_pricing',revision:3,proposal:{...draft.proposal,
+    locations:[{key:'main',existing_shop_id:1,name:'Main',address:'1 Main',operating_model:'in_shop',timezone:'America/Denver'}]}}
+  const states:string[]=[]
+  vi.stubGlobal('fetch',vi.fn(async(url:string,opts?:RequestInit)=>{
+    if(url==='/api/me') return Response.json({authenticated:true,csrf_token:'masked'})
+    if(url.endsWith('/timezones')) return Response.json({timezones:['America/Denver']})
+    if(opts?.method==='PUT'){
+      const request=JSON.parse(String(opts.body))
+      states.push(request.state)
+      if(request.state==='branding') return new Response(null,{status:422})
+      return Response.json({data:{...original,revision:4}})
+    }
+    return Response.json({data:original})
+  }))
+  render(<SetupWorkspace businessId={1}/>)
+  fireEvent.click(await screen.findByRole('button',{name:'Save draft'}))
+  await screen.findByText('Saved to this business.')
+  fireEvent.click(screen.getByRole('button',{name:'Save and continue'}))
+  await screen.findByText(/Add at least one service to continue/)
+  expect(screen.getByRole('button',{name:'Services & pricing'}).getAttribute('aria-current')).toBe('step')
+  expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('50')
+  expect(states).toEqual(['services_pricing','branding'])
+})
+
+test('an incomplete address edited after reaching Team returns to the invalid field without losing the plan',async()=>{
+  const staff = {...draft,state:'employees',revision:2,proposal:{...draft.proposal,
+    locations:[{key:'main',existing_shop_id:1,name:'Main',address:'1 Main',operating_model:'in_shop',timezone:'America/Denver'}]}}
+  const fetcher=vi.fn(async(url:string,opts?:RequestInit)=>{
+    if(opts?.method) throw Error('No write expected')
+    return url.endsWith('/timezones') ? Response.json({timezones:['America/Denver']}) : Response.json({data:staff})
+  })
+  vi.stubGlobal('fetch',fetcher)
+  render(<SetupWorkspace businessId={1}/>)
+  fireEvent.click(await screen.findByRole('button',{name:'Go to Locations'}))
+  fireEvent.change(screen.getByLabelText('Shop address'),{target:{value:''}})
+  fireEvent.click(screen.getByRole('button',{name:'Your team'}))
+  fireEvent.click(screen.getByRole('button',{name:'Continue without a team'}))
+  expect(screen.getByText('Enter the shop address.')).toBeTruthy()
+  expect(document.activeElement).toBe(screen.getByLabelText('Shop address'))
+  expect(fetcher.mock.calls.some(([,opts])=>opts?.method)).toBe(false)
+  expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('33')
 })

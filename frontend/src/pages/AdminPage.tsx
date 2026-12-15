@@ -98,7 +98,12 @@ export default function AdminPage({ setupBusinessId, initialBusinessId = 0 }: { 
       {business && business.capabilities.includes('setup') && <>
         <div className="setup-context">
           <label htmlFor="setup-business">Business</label>
-          <select id="setup-business" value={business.id} onChange={e => window.location.assign(`/setup/${Number(e.target.value)}`)}>
+          <select id="setup-business" value={business.id} onChange={e => {
+            const next = Number(e.target.value)
+            // Keep the current label if the browser's unsaved-changes prompt is cancelled.
+            e.target.value = String(business.id)
+            if (businesses.some(b=>b.id===next && b.capabilities.includes('setup'))) window.location.assign(`/setup/${next}`)
+          }}>
             {businesses.filter(b => b.capabilities.includes('setup')).map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
           </select>
           <a href={`/admin?business=${business.id}`}>Open management workspace</a>

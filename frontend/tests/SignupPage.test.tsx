@@ -9,6 +9,7 @@ async function fill() {
   fireEvent.change(await screen.findByLabelText('Business name'), { target: { value: 'New Detail' } })
   fireEvent.change(screen.getByLabelText('Booking website address'), { target: { value: 'new-detail' } })
   fireEvent.change(screen.getByLabelText('Shop name'), { target: { value: 'Main' } })
+  fireEvent.change(screen.getByRole('combobox', {name:'Shop timezone'}), {target:{value:'America/Phoenix'}})
   fireEvent.click(screen.getByRole('button', { name: 'Review business' }))
 }
 test('missing proof offers separate verification and normal employee entry', async () => {
@@ -130,7 +131,7 @@ test('a pending creation is submitted only once with the exact reviewed fields a
   expect(writes[0].headers).toMatchObject({'x-csrf-token':'test-csrf'})
   expect(JSON.parse(String(writes[0].body))).toEqual({
     business:{name:'New Detail',slug:'new-detail'},
-    shop:{name:'Main',slug:'main',timezone:expect.any(String)},
+    shop:{name:'Main',slug:'main',timezone:'America/Phoenix'},
   })
   finish(Response.json({data:{business_id:42,shop_id:89,business_name:'New Detail'}}))
   await screen.findByText('Your business is ready')
