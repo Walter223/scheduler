@@ -23,6 +23,20 @@ import browser_apt_sources
 from run import counts
 
 class GateTest(unittest.TestCase):
+    def test_auth_startup_failure_exports_only_the_allowlisted_stage(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = io.StringIO()
+            args = ['run.py', '--kind', 'browser', 'auth', '--', sys.executable, '-c',
+                    'print("MAGNUM_AUTH_SETUP_FAILED compose_startup"); print("private registry detail"); raise SystemExit(1)']
+            with patch.object(runner, 'ROOT', root), patch.object(sys, 'argv', args), \
+                 patch.dict(os.environ, {'GITHUB_STEP_SUMMARY': ''}), contextlib.redirect_stdout(output):
+                self.assertEqual(runner.main(), 1)
+            report = (root/'ci-artifacts/auth/result.json').read_text()
+            for value in (output.getvalue(), report):
+                self.assertIn('auth containers failed to pull, start or become healthy', value)
+                self.assertNotIn('private registry detail', value)
+
     def test_nightly_reports_all_suites_and_retains_earlier_failure(self):
         from types import SimpleNamespace
         for codes in ((0,0,0),(1,0,0),(0,1,0),(0,0,1)):

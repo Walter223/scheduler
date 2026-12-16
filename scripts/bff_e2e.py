@@ -35,11 +35,20 @@ def run():
     args = parser.parse_args()
     for name in args.spec:
         auth.require(Path(name).name == name and name.endswith('.spec.ts') and (auth.ROOT/'frontend/auth-e2e'/name).is_file(), 'Invalid focused auth spec')
-    check_ports()  # Refuse before Docker, Keycloak or database operations.
-    auth.check_test_runtime()  # Inspection only; never calls reset/down.
-    auth.check_source()
-    auth.check_compose()
-    auth.compose("up", "-d", "--wait", "--wait-timeout", "240")
+    checks = [
+        ("port_check", check_ports),
+        ("docker_ownership", auth.check_test_runtime),
+        ("realm_config", auth.check_source),
+        ("compose_config", auth.check_compose),
+        ("compose_startup", lambda: auth.compose("up", "-d", "--wait", "--wait-timeout", "240")),
+    ]
+    for stage, check in checks:
+        try:
+            check()
+        except (ValueError, OSError, subprocess.SubprocessError):
+            # Only this fixed stage identifier is exported by the CI wrapper.
+            print(f"MAGNUM_AUTH_SETUP_FAILED {stage}", file=sys.stderr)
+            raise
 
     processes = []
     owned_names = []

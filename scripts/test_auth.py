@@ -1,13 +1,28 @@
 """Dependency-free regression checks for the infrastructure contract guard."""
 import copy
 import json
+import os
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import auth
 
 
 class AuthContractTest(unittest.TestCase):
+    def test_compose_uses_pinned_mirrors_only_in_disposable_ci(self):
+        for hosted in (False, True):
+            with self.subTest(hosted=hosted), patch.dict(os.environ, {
+                "GITHUB_ACTIONS": str(hosted).lower(),
+                "MAGNUM_DISPOSABLE_CI": "true",
+                "MAGNUM_AUTH_POSTGRES_IMAGE": "untrusted",
+            }), patch.object(auth.shutil, "which", return_value="/usr/bin/docker"), \
+                    patch.object(auth, "ENV", Mock(exists=Mock(return_value=True))), \
+                    patch.object(auth.subprocess, "run", return_value=Mock(returncode=0)) as run:
+                auth.compose("config", capture=True)
+                env = run.call_args.kwargs["env"]
+                self.assertEqual({key: env[key] for key in auth.CI_AUTH_IMAGES if key in env},
+                                 auth.CI_AUTH_IMAGES if hosted else {})
+
     def test_callback_reconciliation_explicitly_preserves_empty_web_origins(self):
         web = {"id": "test-client", "clientId": "magnum-web", "redirectUris": ["http://localhost:4000/auth/callback"], "webOrigins": []}
         updated = {**web, "redirectUris": [auth.CALLBACK]}

@@ -18,6 +18,10 @@ ISSUER = "http://auth.magnum.test:8080/realms/magnum"
 CALLBACK = "http://localhost:5173/auth/callback"
 LOGOUT_RETURN = "http://localhost:5173/"
 SERVICES = {"auth-db", "auth-mail", "keycloak"}
+CI_AUTH_IMAGES = {
+    "MAGNUM_AUTH_POSTGRES_IMAGE": "public.ecr.aws/docker/library/postgres:18.6@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42",
+    "MAGNUM_AUTH_MAILPIT_IMAGE": "ghcr.io/axllent/mailpit:v1.32.0@sha256:0790692be935ea4420d085694f7985b1f692ca6a8771ab0e0bd8ba75ac180498",
+}
 SMTP = {
     "host": "auth-mail", "port": "1025", "from": "no-reply@magnum.test",
     "fromDisplayName": "Magnum Local Development", "auth": "false",
@@ -90,13 +94,21 @@ def check_source():
     print("PASS: source realm contract and obvious-secret guard")
 
 
+def ci_auth_environment():
+    if os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("MAGNUM_DISPOSABLE_CI") == "true":
+        return CI_AUTH_IMAGES
+    return {}
+
+
 def compose(*args, capture=False, input_text=None):
     require(shutil.which("docker"), "Docker with Compose v2 is required; Docker is not installed/on PATH")
     require(ENV.exists(), "Run python3 scripts/auth.py init first")
     # Never print rendered Compose configuration: it contains resolved secrets.
     command = ["docker", "compose", "--project-name", "magnum-auth-dev",
                "--env-file", str(ENV), "-f", str(ROOT / "compose.yaml"), "--profile", "auth"]
-    result = subprocess.run(command + list(args), cwd=ROOT, text=True, input=input_text,
+    env = {key: value for key, value in os.environ.items() if key not in CI_AUTH_IMAGES}
+    env.update(ci_auth_environment())
+    result = subprocess.run(command + list(args), cwd=ROOT, text=True, input=input_text, env=env,
                             stdout=subprocess.PIPE if capture else None,
                             stderr=subprocess.PIPE if capture else None)
     require(result.returncode == 0, "Compose command failed" if capture else "Compose failed; see output")
@@ -238,6 +250,9 @@ def check_compose():
     require(set(config["services"]) == SERVICES, "Unexpected service in local-auth reset boundary")
     images = {"keycloak": "quay.io/keycloak/keycloak:26.8.1", "auth-db": "postgres:18.6",
               "auth-mail": "axllent/mailpit:v1.32.0"}
+    ci_images = ci_auth_environment()
+    images["auth-db"] = ci_images.get("MAGNUM_AUTH_POSTGRES_IMAGE", images["auth-db"])
+    images["auth-mail"] = ci_images.get("MAGNUM_AUTH_MAILPIT_IMAGE", images["auth-mail"])
     for name, service in config["services"].items():
         require(service["profiles"] == ["auth"], "All services must be opt-in")
         require(service["image"] == images[name], "Unexpected/unpinned image")

@@ -2,7 +2,7 @@ name: magnum-auth-dev
 
 services:
   auth-db:
-    image: postgres:18.6
+    image: ${MAGNUM_AUTH_POSTGRES_IMAGE:-postgres:18.6}
     profiles: [auth]
     environment:
       POSTGRES_DB: keycloak
@@ -18,7 +18,7 @@ services:
       retries: 20
 
   auth-mail:
-    image: axllent/mailpit:v1.32.0
+    image: ${MAGNUM_AUTH_MAILPIT_IMAGE:-axllent/mailpit:v1.32.0}
     profiles: [auth]
     environment:
       MP_DATABASE: /data/mailpit.db
