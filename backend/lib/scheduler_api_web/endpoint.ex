@@ -71,6 +71,13 @@ defmodule SchedulerApiWeb.Endpoint do
       |> private_dispatch()
       |> Plug.Conn.halt()
 
+  defp browser_auth_boundary(%{path_info: ["api", "mobile-service-requests"]} = conn, _),
+    do:
+      conn
+      |> Plug.Conn.put_resp_header("cache-control", "no-store")
+      |> private_dispatch()
+      |> Plug.Conn.halt()
+
   defp browser_auth_boundary(conn, _), do: conn
 
   defp private_dispatch(conn) do
@@ -95,7 +102,8 @@ defmodule SchedulerApiWeb.Endpoint do
         |> Plug.Conn.put_resp_header("location", origin <> "/admin?auth_error=login_failed")
         |> Plug.Conn.send_resp(302, "")
       else
-        if match?(["api", "admin" | _], conn.path_info) do
+        if match?(["api", "admin" | _], conn.path_info) or
+             conn.path_info == ["api", "mobile-service-requests"] do
           conn
           |> Plug.Conn.put_status(503)
           |> Phoenix.Controller.json(%{error: "service_unavailable"})

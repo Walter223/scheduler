@@ -3,6 +3,8 @@ import FormField from '../components/FormField'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 
+import AddressFields from '../components/AddressFields'
+import type { Address, AddressErrors } from '../utils/address'
 import BookingConfirmation from '../components/BookingConfirmation'
 import Button from '../components/Button'
 import ButtonLink from '../components/ButtonLink'
@@ -51,6 +53,7 @@ function bookingErrorMessage(errors: unknown) {
     customer_first_name: 'First name', customer_last_name: 'Last name', customer_email: 'Email', customer_phone: 'Phone',
     vehicle_make: 'Vehicle make', vehicle_model: 'Vehicle model', notes: 'Notes',
     starts_at: 'Appointment time', service_price_id: 'Selected service',
+    arrival_instructions: 'Arrival instructions', destination_address: 'Service destination',
   }
   const messages = Object.entries(errors).flatMap(([field, values]) =>
     Array.isArray(values) ? values.filter((value) => typeof value === 'string')
@@ -199,14 +202,77 @@ function BookingPage() {
   )
 
   const servicePriceId = selectedPrice?.service_price_id
+  const [mobileOffers, setMobileOffers] = useState<number[]>([])
+  const [mobileChoice, setMobileChoice] = useState(false)
+  const [address, setAddress] = useState<Address>({ country_code: 'US' })
+  const [instructions, setInstructions] = useState('')
+  const [addressErrors, setAddressErrors] = useState<AddressErrors>({})
+  const [countryError, setCountryError] = useState('')
+  const [requestReceived, setRequestReceived] = useState(false)
+  const requestPending = useRef(false)
+  const canRequestMobile = servicePriceId !== undefined && mobileOffers.includes(servicePriceId)
+  const mobile = mobileChoice && canRequestMobile
 
-  const isBookingFormValid =
+  useEffect(() => {
+    const controller = new AbortController()
+    fetch('/api/mobile-service-offers', { signal: controller.signal, cache: 'no-store' })
+      .then(response => response.ok ? response.json() : null)
+      .then(data => {
+        if (!controller.signal.aborted && Array.isArray(data?.service_price_ids)) setMobileOffers(data.service_price_ids)
+      }).catch(() => {})
+    return () => controller.abort()
+  }, [])
+
+  async function requestMobileService() {
+    if (!mobile || requestPending.current) return
+    requestPending.current = true
+    setIsSubmitting(true)
+    setSubmitError('')
+    setAddressErrors({})
+    setCountryError('')
+    try {
+      const response = await fetch('/api/mobile-service-requests', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          service_price_id: servicePriceId,
+          customer_first_name: bookingForm.firstName.trim(),
+          customer_last_name: bookingForm.lastName.trim(),
+          customer_email: bookingForm.customerEmail.trim(),
+          customer_phone: bookingForm.customerPhone.trim(),
+          vehicle_make: bookingForm.vehicleMake.trim(),
+          vehicle_model: bookingForm.vehicleModel.trim(),
+          destination_address: address,
+          arrival_instructions: instructions.trim(),
+        }),
+      })
+      const data = await response.json()
+      if (response.status === 422) {
+        setAddressErrors(data.address_errors ?? {})
+        setCountryError(data.address_errors?.country_code ?? '')
+        if (!Object.keys(data.address_errors ?? {}).length) setSubmitError(bookingErrorMessage(data.errors))
+      } else if (response.status === 201 && data.received === true) {
+        setRequestReceived(true)
+      } else {
+        throw new Error('Request unavailable')
+      }
+    } catch {
+      setSubmitError('We could not confirm receipt. Contact the shop if you are unsure whether your request was received.')
+    } finally {
+      requestPending.current = false
+      setIsSubmitting(false)
+    }
+  }
+
+  const contactValid =
     isValidName(bookingForm.firstName) &&
     isValidName(bookingForm.lastName) &&
     isValidEmail(bookingForm.customerEmail) &&
     isValidPhoneNumber(bookingForm.customerPhone) &&
     bookingForm.vehicleMake.trim().length > 0 &&
-    bookingForm.vehicleModel.trim().length > 0 &&
+    bookingForm.vehicleModel.trim().length > 0
+
+  const isBookingFormValid = contactValid &&
     Boolean(selectedDate) &&
     Boolean(selectedTime) &&
     Boolean(servicePriceId)
@@ -217,7 +283,7 @@ function BookingPage() {
   useEffect(() => {
     const controller = new AbortController()
     availabilityScope.current = controller
-    if (selectedDate && servicePriceId) {
+    if (!mobile && selectedDate && servicePriceId) {
       fetch(
         `/api/availability?date=${selectedDate}&service_price_id=${servicePriceId}`,
         { signal: controller.signal }
@@ -240,7 +306,7 @@ function BookingPage() {
     }
     // Initial availability and conflict refreshes share this selection's lifetime.
     return () => controller.abort()
-  }, [selectedDate, servicePriceId])
+  }, [selectedDate, servicePriceId, mobile])
 
 async function handleBookAppointment() {
   if (!isBookingFormValid || !servicePriceId || isSubmitting) {
@@ -356,6 +422,13 @@ async function handleBookAppointment() {
   const modelInvalid =
     touchedFields.vehicleModel && !bookingForm.vehicleModel.trim()
 
+  if (requestReceived) return <main className="booking-page">
+    <section className="booking-summary"><h1>Mobile request received</h1>
+      <p>The shop will contact you to confirm whether it can provide the service and arrange a time.</p>
+      <Link to="/services">Back to services</Link>
+    </section>
+  </main>
+
   const savedDateTime = createdAppointment
     ? businessDateParts(new Date(createdAppointment.starts_at))
     : null
@@ -407,6 +480,11 @@ async function handleBookAppointment() {
             {selectedPrice.vehicle_size} Vehicle
           </p>
 
+          {canRequestMobile && <fieldset className="mobile-service-choice" disabled={isSubmitting}>
+            <legend>Where should we detail your vehicle?</legend>
+            <label><input type="radio" name="service-mode" checked={!mobile} onChange={() => { setMobileChoice(false); setSubmitError('') }} /> At the shop</label>
+            <label><input type="radio" name="service-mode" checked={mobile} onChange={() => { setMobileChoice(true); setSubmitError('') }} /> Come to me</label>
+          </fieldset>}
           <div className="booking-details">
             <div>
               <span>Price</span>
@@ -424,7 +502,7 @@ async function handleBookAppointment() {
               </strong>
             </div>
 
-            <div className="booking-date">
+            {!mobile && <div className="booking-date">
               <label htmlFor="booking-date">Choose a Date</label>
 
               <input
@@ -444,10 +522,10 @@ async function handleBookAppointment() {
                   setSubmitError('')
                 }}
               />
-            </div>
+            </div>}
           </div>
 
-          {slotClaimed && (
+          {!mobile && slotClaimed && (
             <p className="form-error" role="alert">
               We apologize, but that slot was just claimed.
               <br />
@@ -455,7 +533,7 @@ async function handleBookAppointment() {
             </p>
           )}
 
-          {selectedDate && (
+          {!mobile && selectedDate && (
             <div className="availability-times">
               <h3>Available Times</h3>
 
@@ -486,7 +564,7 @@ async function handleBookAppointment() {
             </div>
           )}
 
-          {selectedTime && (
+          {(selectedTime || mobile) && (
             <div className="booking-form">
               <div className="booking-form-section">
                 <h3>Customer Information</h3>
@@ -682,7 +760,7 @@ async function handleBookAppointment() {
                   />
                 </FormField>
 
-                <label htmlFor="booking-notes">Notes</label>
+                {!mobile && <><label htmlFor="booking-notes">Notes</label>
 
                 <textarea
                   id="booking-notes"
@@ -691,12 +769,12 @@ async function handleBookAppointment() {
                     updateBookingForm('notes', event.target.value)
                   }
                   placeholder="Anything we should know about the vehicle?"
-                />
+                /></>}
               </div>
             </div>
           )}
 
-          {selectedService && selectedPrice && selectedDate && selectedTime && (
+          {!mobile && selectedService && selectedPrice && selectedDate && selectedTime && (
             <section className="selected-appointment-card">
               <p className="selected-appointment-kicker">
                 Appointment Selected
@@ -730,7 +808,19 @@ async function handleBookAppointment() {
             </section>
           )}
           
-          {selectedTime && (
+          {mobile && <div className="booking-form">
+            <AddressFields legend="Service destination" hint="Enter the address where the vehicle will be available."
+              value={address} onChange={setAddress} error={field => addressErrors[field]} />
+            {countryError && <p className="form-error" role="alert">{countryError}</p>}
+            <label htmlFor="arrival-instructions">Arrival instructions (optional)</label>
+            <textarea id="arrival-instructions" value={instructions} maxLength={500} onChange={e => setInstructions(e.target.value)} />
+            <p>The shop will contact you to confirm service and arrange a time.</p>
+            <Button type="button" variant="booking-submit" disabled={!contactValid || isSubmitting} onClick={requestMobileService}>
+              {isSubmitting ? 'Sending…' : 'Send mobile request'}
+            </Button>
+          </div>}
+
+          {!mobile && selectedTime && (
             <>
               <Button
                 type="button"
