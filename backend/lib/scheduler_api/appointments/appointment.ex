@@ -23,6 +23,8 @@ defmodule SchedulerApi.Appointments.Appointment do
     field :vehicle_model, :string
 
     field :notes, :string
+    field :destination_address, :map, redact: true
+    field :arrival_instructions, :string, redact: true
 
     field :status, Ecto.Enum,
       values: [:pending, :confirmed, :completed, :cancelled],
@@ -92,6 +94,7 @@ defmodule SchedulerApi.Appointments.Appointment do
     |> foreign_key_constraint(:shop_id, name: :appointments_shop_business_fkey)
     |> foreign_key_constraint(:service_price_id, name: :appointments_price_ownership_fkey)
     |> foreign_key_constraint(:service_price_id)
+    |> check_constraint(:destination_address, name: :appointments_destination_valid)
     |> check_constraint(
       :duration_minutes,
       name: :appointments_duration_positive

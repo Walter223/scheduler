@@ -38,6 +38,13 @@ def counts(kind, output, report):
 
 BROWSER_LOCATION = re.compile(r'[A-Za-z0-9_-][A-Za-z0-9_.-]{0,160}\.spec\.ts:[1-9][0-9]{0,6}')
 BROWSER_FAILURE_TYPES = {'failed': 'test_failure', 'timedOut': 'timeout', 'interrupted': 'interrupted'}
+AUTH_SETUP_FAILURES = {
+    'port_check': 'isolated port check failed',
+    'docker_ownership': 'Docker runtime or ownership check failed',
+    'realm_config': 'Keycloak realm configuration check failed',
+    'compose_config': 'auth Compose configuration check failed',
+    'compose_startup': 'auth containers failed to pull, start or become healthy',
+}
 
 
 def browser_failures(report):
@@ -85,6 +92,7 @@ def main():
     total = failed = skipped = 0
     code = 1
     reason = 'command failed'
+    output = ''
     try:
         if args.kind == 'browser':
             browser_report.unlink(missing_ok=True)
@@ -114,7 +122,13 @@ def main():
     except (OSError, ValueError, KeyError, TypeError, StopIteration):
         code = 1
         reason = 'command or required test report unavailable/invalid'
-    sites = sorted(set(re.findall(r'(?:test/[A-Za-z0-9_./-]+\.exs|tests/[A-Za-z0-9_./-]+\.tsx):[0-9]+', locals().get('output', ''))))[:50] if code else []
+    if code and args.suite in ('auth', 'nightly-authenticated'):
+        for line in output.splitlines():
+            marker, _, stage = line.partition(' ')
+            if marker == 'MAGNUM_AUTH_SETUP_FAILED' and stage in AUTH_SETUP_FAILURES:
+                reason = AUTH_SETUP_FAILURES[stage]
+                break
+    sites = sorted(set(re.findall(r'(?:test/[A-Za-z0-9_./-]+\.exs|tests/[A-Za-z0-9_./-]+\.tsx):[0-9]+', output)))[:50] if code else []
     failures = browser_failures(browser_report) if code and args.kind == 'browser' else []
     if failures:
         sites = sorted({failure['location'] for failure in failures})

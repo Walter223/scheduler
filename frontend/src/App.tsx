@@ -16,6 +16,7 @@ import NavBar from './components/NavBar'
 import BookingPage from './pages/BookingPage'
 import SignupPage from './pages/SignupPage'
 import AdminPage from './pages/AdminPage'
+import AssignedJobPage from './pages/AssignedJobPage'
 
 function SetupRoute() {
   const { businessId } = useParams()
@@ -50,6 +51,7 @@ const App = () => {
         <Route path="/signup" element={<SignupPage />} />
         <Route path="/platform" element={<PlatformPage />} />
         <Route path="/setup/:businessId" element={<SetupRoute />} />
+        <Route path="/work/:businessId/:appointmentId" element={<AssignedJobPage />} />
         <Route path="/admin" element={<AdminRoute />} />
       </Routes>
     </>

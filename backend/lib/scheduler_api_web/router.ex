@@ -36,6 +36,10 @@ defmodule SchedulerApiWeb.Router do
     get "/businesses/:business_id/calendar", CalendarController, :index, log: false
     get "/businesses/:business_id/dashboard", DashboardController, :show, log: false
 
+    get "/businesses/:business_id/appointments/:appointment_id/destination",
+        AppointmentController,
+        :destination, log: false
+
     get "/businesses/:business_id/onboarding/guide", BusinessOnboardingController, :guide_show,
       log: false
 

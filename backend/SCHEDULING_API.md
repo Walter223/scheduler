@@ -95,3 +95,26 @@ appointment endpoint, response shape, booking and staffing workflows are unchang
 
 5D-2 adds [Admin crew management](CREW_MANAGEMENT_UI.md), reusing the existing
 team mutations and adding only scoped candidate reads and team display names.
+
+### Mobile service destination
+
+`GET /api/admin/businesses/:business_id/appointments/:appointment_id/destination`
+returns `data.destination_address` and `data.arrival_instructions` for a single
+job. Both values are null for existing and in-shop appointments. The endpoint
+requires a live session. Its query allows a current Owner or Shop Manager with
+appointment access to that shop, or a Detailer with a live own-work grant and an
+active assignment on the pending or confirmed appointment. Unknown and
+out-of-scope references return 403. Responses use `Cache-Control: no-store`.
+Calendar and work lists keep their existing projections.
+
+The Admin calendar detail panel uses this endpoint. Detailers with a signed-in
+Magnum session can open `/work/:businessId/:appointmentId` using the business and
+appointment IDs from their assigned-work response.
+
+The internal `Appointments.create_mobile_appointment/4` operation captures a
+complete manual structured address and optional arrival instructions of up to
+500 characters at creation. A trusted caller must establish mobile eligibility
+before using it. The write uses the existing catalog, slot and overlap checks.
+The snapshot belongs to the appointment and has no saved-address reference.
+Guest booking remains in-shop and rejects mobile destination fields. This
+operation does not supply public mobile availability or travel-aware scheduling.

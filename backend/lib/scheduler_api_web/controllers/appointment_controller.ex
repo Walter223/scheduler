@@ -3,6 +3,35 @@ defmodule SchedulerApiWeb.AppointmentController do
 
   alias SchedulerApi.Appointments
 
+  def destination(conn, %{"business_id" => business_id, "appointment_id" => appointment_id}) do
+    with %{} = query when map_size(query) == 0 <- conn.query_params,
+         {:ok, business} <- parse_id(business_id),
+         {:ok, appointment} <- parse_id(appointment_id),
+         {:ok, destination} <-
+           Appointments.fetch_authorized_destination(
+             conn.assigns.magnum_session.user,
+             business,
+             appointment
+           ) do
+      json(conn, %{data: destination})
+    else
+      {:error, :forbidden} ->
+        conn |> put_status(403) |> json(%{error: "forbidden"})
+
+      _ ->
+        conn |> put_status(422) |> json(%{error: "invalid_input"})
+    end
+  end
+
+  defp parse_id(value) when byte_size(value) in 1..19 do
+    case Integer.parse(value) do
+      {id, ""} when id > 0 and id <= 9_223_372_036_854_775_807 -> {:ok, id}
+      _ -> :error
+    end
+  end
+
+  defp parse_id(_), do: :error
+
   def index(conn, params) do
     opts = [limit: parse_limit(Map.get(params, "limit", 50)), cursor: Map.get(params, "cursor")]
 

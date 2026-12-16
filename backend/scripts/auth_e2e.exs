@@ -209,7 +209,13 @@ case command do
         vehicle_model: "Vehicle"
       }
 
-      appointment = Repo.insert!(attrs)
+      appointment = Repo.insert!(%{attrs |
+        destination_address: %{
+          "country_code" => "US", "address_line1" => "42 Fictional Way",
+          "city" => "Boston", "region" => "MA", "postal_code" => "02108"
+        },
+        arrival_instructions: "Use the side gate."
+      })
       Repo.insert!(%{attrs | starts_at: DateTime.add(starts, 10800), status: :cancelled})
 
       {:ok, employee} =

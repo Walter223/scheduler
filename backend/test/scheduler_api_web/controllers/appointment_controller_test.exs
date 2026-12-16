@@ -29,7 +29,22 @@ defmodule SchedulerApiWeb.AppointmentControllerTest do
     assert stored.customer_first_name == appointment["customer_first_name"]
     assert stored.customer_last_name == appointment["customer_last_name"]
     assert stored.price_cents == appointment["price_cents"]
+    assert is_nil(stored.destination_address)
+    assert is_nil(stored.arrival_instructions)
     assert appointment["status"] == "pending"
+  end
+
+  test "public guest booking rejects mobile intent or destination fields", %{attrs: attrs} do
+    for fields <- [
+          %{service_mode: "mobile"},
+          %{destination_address: %{"country_code" => "US"}},
+          %{arrival_instructions: "Side gate"}
+        ] do
+      response = build_conn() |> post("/api/appointments", Map.merge(attrs, fields))
+      assert json_response(response, 422)["errors"]["destination_address"]
+    end
+
+    assert Appointments.list_appointments() == []
   end
 
   test "POST returns field-specific errors for missing, blank, and oversized names", %{

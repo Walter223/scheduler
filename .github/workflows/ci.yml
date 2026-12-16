@@ -89,7 +89,7 @@ jobs:
     needs: [static_backend]
     services:
       postgres:
-        image: postgres:18.6
+        image: public.ecr.aws/docker/library/postgres:18.6@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -159,7 +159,7 @@ jobs:
       MAGNUM_DISPOSABLE_CI: 'true'
     services:
       postgres:
-        image: postgres:18.6
+        image: public.ecr.aws/docker/library/postgres:18.6@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -206,7 +206,7 @@ jobs:
     needs: [backend, components]
     services:
       postgres:
-        image: postgres:18.6
+        image: public.ecr.aws/docker/library/postgres:18.6@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -248,7 +248,7 @@ jobs:
     needs: [backend, components]
     services:
       postgres:
-        image: postgres:18.6
+        image: public.ecr.aws/docker/library/postgres:18.6@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres

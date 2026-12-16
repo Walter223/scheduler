@@ -5,11 +5,37 @@ defmodule SchedulerApi.Appointments do
 
   import Ecto.Query
 
-  alias SchedulerApi.{Repo, Catalog, Organizations}
+  alias SchedulerApi.{Address, Authorization, Repo, Catalog, Organizations}
+  alias SchedulerApi.Accounts.User
   alias SchedulerApi.Organizations.Shop
-  alias SchedulerApi.Appointments.{Appointment, Availability}
+  alias SchedulerApi.Appointments.{Appointment, Availability, JobAssignment}
 
   @shop_schedule_namespace -1
+
+  @doc "Returns only the destination for an appointment the actor can manage or actively work."
+  def fetch_authorized_destination(%User{} = user, business_id, appointment_id) do
+    shops = Authorization.authorized_shop_ids_query(user, :appointments_read)
+    jobs = Authorization.authorized_job_assignment_ids_query(user, :jobs_assigned_read)
+
+    own_appointments =
+      from j in JobAssignment,
+        join: allowed in subquery(jobs),
+        on: j.id == allowed.id,
+        where: j.business_id == ^business_id,
+        select: j.appointment_id
+
+    destination =
+      Repo.one(
+        from a in Appointment,
+          where: a.business_id == ^business_id and a.id == ^appointment_id,
+          where:
+            a.shop_id in subquery(from s in subquery(shops), select: s.id) or
+              a.id in subquery(own_appointments),
+          select: map(a, [:destination_address, :arrival_instructions])
+      )
+
+    if destination, do: {:ok, destination}, else: {:error, :forbidden}
+  end
 
   @doc """
   Returns appointments ordered by start time and ID.
@@ -230,15 +256,83 @@ defmodule SchedulerApi.Appointments do
   def create_appointment(attrs), do: create_appointment(Organizations.default_shop!(), attrs)
 
   def create_appointment(%Shop{} = shop, attrs) do
-    input_changeset =
-      Appointment.input_changeset(%Appointment{}, attrs)
+    input_changeset = Appointment.input_changeset(%Appointment{}, attrs)
 
-    if input_changeset.valid? do
-      create_from_service_price(shop, input_changeset, attrs)
+    if public_destination_requested?(attrs) do
+      {:error,
+       Ecto.Changeset.add_error(
+         input_changeset,
+         :destination_address,
+         "mobile booking is unavailable"
+       )}
     else
-      {:error, input_changeset}
+      create_validated(shop, attrs, input_changeset)
     end
   end
+
+  @doc """
+  Trusted internal creation of a mobile appointment with an address snapshot.
+
+  Callers must authorize the operation and establish mobile eligibility before
+  calling. The existing shop slot, overlap and pricing rules still apply.
+  This operation is not exposed through public booking.
+  """
+  def create_mobile_appointment(%Shop{} = shop, attrs, address, instructions \\ nil) do
+    input =
+      %Appointment{}
+      |> Appointment.input_changeset(attrs)
+      |> Ecto.Changeset.put_change(:destination_address, address)
+      |> Ecto.Changeset.validate_required(:destination_address)
+      |> Ecto.Changeset.validate_change(:destination_address, fn field, value ->
+        if Address.valid?(value), do: [], else: [{field, "must be a complete structured address"}]
+      end)
+      |> capture_instructions(instructions)
+
+    create_validated(shop, attrs, input)
+  end
+
+  defp public_destination_requested?(attrs) do
+    Enum.any?(
+      [
+        :destination_address,
+        "destination_address",
+        :arrival_instructions,
+        "arrival_instructions"
+      ],
+      &Map.has_key?(attrs, &1)
+    ) or
+      Enum.any?(
+        [:service_mode, "service_mode"],
+        &(Map.get(attrs, &1, "in_shop") not in [:in_shop, "in_shop"])
+      )
+  end
+
+  defp capture_instructions(input, nil), do: input
+
+  defp capture_instructions(input, text) when is_binary(text) and byte_size(text) <= 2_000 do
+    if String.valid?(text) and not String.contains?(text, <<0>>) do
+      text = String.trim(text)
+
+      input
+      |> Ecto.Changeset.put_change(:arrival_instructions, if(text == "", do: nil, else: text))
+      |> Ecto.Changeset.validate_length(:arrival_instructions, max: 500, count: :codepoints)
+    else
+      Ecto.Changeset.add_error(input, :arrival_instructions, "must be valid text")
+    end
+  end
+
+  defp capture_instructions(input, _),
+    do:
+      Ecto.Changeset.add_error(
+        input,
+        :arrival_instructions,
+        "must be text of up to 500 characters"
+      )
+
+  defp create_validated(shop, attrs, %Ecto.Changeset{valid?: true} = input),
+    do: create_from_service_price(shop, input, attrs)
+
+  defp create_validated(_, _, input), do: {:error, input}
 
   defp create_from_service_price(shop, input_changeset, attrs) do
     service_price_id =
@@ -272,19 +366,21 @@ defmodule SchedulerApi.Appointments do
           |> Repo.rollback()
 
         service_price ->
-          insert_appointment(shop, service_price, attrs)
+          insert_appointment(shop, service_price, attrs, input_changeset)
       end
     end)
   end
 
-  defp insert_appointment(shop, service_price, attrs) do
+  defp insert_appointment(shop, service_price, attrs, input) do
     # Ownership always comes from the shop-validated, locked catalog row.
     appointment =
       %Appointment{
         business_id: service_price.business_id,
         shop_id: service_price.shop_id,
         price_cents: service_price.price_cents,
-        duration_minutes: service_price.duration_minutes
+        duration_minutes: service_price.duration_minutes,
+        destination_address: Ecto.Changeset.get_field(input, :destination_address),
+        arrival_instructions: Ecto.Changeset.get_field(input, :arrival_instructions)
       }
 
     changeset =
@@ -307,7 +403,7 @@ defmodule SchedulerApi.Appointments do
 
     # Keep the exclusion constraint as defense in depth, including for writes
     # that bypass this context and its shared scheduling lock.
-    case Repo.insert(changeset) do
+    case Repo.insert(changeset, log: is_nil(appointment.destination_address)) do
       {:ok, appointment} ->
         appointment
 
