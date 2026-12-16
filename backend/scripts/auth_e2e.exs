@@ -476,7 +476,19 @@ case command do
            ) == 0,
            do: raise("Rehire restored old shop assignments")
 
-    unless Repo.aggregate(SchedulerApi.Organizations.RoleAssignment, :count) == 11 + length(signup_audits),
+    mobile_detailer = Enum.find(fixture["users"], &(&1["kind"] == "active"))
+    detailer = Repo.get_by!(User, keycloak_issuer: issuer, keycloak_subject: mobile_detailer["subject"])
+    business = Repo.get_by!(SchedulerApi.Organizations.Business, slug: fixture["run_id"] <> "-a")
+    shop = Repo.get_by!(SchedulerApi.Organizations.Shop, business_id: business.id, slug: "shop-1")
+    membership = Repo.get_by!(SchedulerApi.Organizations.BusinessMembership,
+      user_id: detailer.id, business_id: business.id, status: :active)
+    mobile_grant = Repo.get_by!(SchedulerApi.Organizations.RoleAssignment,
+      membership_id: membership.id, business_id: business.id, shop_id: shop.id,
+      role: :employee, status: :active)
+
+    original_grants = from r in SchedulerApi.Organizations.RoleAssignment, where: r.id != ^mobile_grant.id
+
+    unless Repo.aggregate(original_grants, :count) == 11 + length(signup_audits),
       do: raise("Classification edits must not create role grants")
 
     IO.puts("AUTH_E2E_VERIFIED")
