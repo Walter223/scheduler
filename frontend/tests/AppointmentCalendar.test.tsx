@@ -95,3 +95,21 @@ test('crew summaries use clear singular/plural labels without technical placehol
   expect(screen.getByRole('button',{name:'View Detail 3 · 9:00 AM · Shop A'}).textContent).toContain('2 Detailers')
   expect(document.body.textContent).not.toContain('Detailer(s)')
 })
+
+test('service destination loads only in detail and clears when the detail closes', async () => {
+  const address = { country_code: 'US', address_line1: '42 Fictional Way', city: 'Boston', region: 'MA', postal_code: '02108' }
+  const fetcher = vi.fn(async (url: string) => {
+    if (url.endsWith('/destination')) return Response.json({ data: { destination_address: address, arrival_instructions: 'Use the side gate.' } })
+    if (url.includes('/calendar?')) return Response.json({ data: data() })
+    return Response.json({ data: { assignments: [], candidates: [], has_more: false, next_cursor: null } })
+  })
+  vi.stubGlobal('fetch', fetcher)
+  render(<AppointmentCalendar businessId={1} shopId={1} timezone="America/Denver" />)
+  const appointmentButton = await screen.findByRole('button', { name: 'View Detail 1 · 9:00 AM · Shop A' })
+  expect(fetcher.mock.calls.some(([url]) => url.endsWith('/destination'))).toBe(false)
+  fireEvent.click(appointmentButton)
+  expect(await screen.findByText('42 Fictional Way, Boston, MA, 02108, United States')).toBeTruthy()
+  expect(screen.getByText('Use the side gate.')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Close appointment' }))
+  expect(screen.queryByText('Use the side gate.')).toBeNull()
+})

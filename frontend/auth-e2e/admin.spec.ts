@@ -300,6 +300,8 @@ for (const kind of ['owner', 'shop_manager']) {
     const details = page.getByRole('region', { name: 'Appointment details' })
     await expect(details.getByText('Fixture Detailer', { exact: true })).toBeVisible()
     await expect(details.getByText('Test Vehicle · Fixture', { exact: true })).toBeVisible()
+    await expect(details.getByText('42 Fictional Way, Boston, MA, 02108, United States', { exact: true })).toBeVisible()
+    await expect(details.getByText('Use the side gate.', { exact: true })).toBeVisible()
     await details.getByRole('button', { name: 'Close appointment' }).click()
     await expect(appointment).toBeFocused()
     await calendar.getByLabel('Calendar view').selectOption('day')

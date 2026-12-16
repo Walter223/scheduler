@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import AppointmentCrew from './AppointmentCrew'
+import AppointmentDestination from './AppointmentDestination'
 type Appointment = { id: number; shop_id: number; shop_name: string; timezone: string; starts_at: string; ends_at: string; duration_minutes: number; service_name: string; vehicle_make: string; vehicle_model: string; vehicle_size: string; status: string; crew_size: number; lead_detailer: string | null }
 type Data = { appointments: Appointment[]; shops: { id: number; name: string; timezone: string }[]; meta: { has_more: boolean; next_cursor: string | null } }
 const statuses = ['pending', 'confirmed', 'completed', 'cancelled']
@@ -98,6 +99,7 @@ function AppointmentDetail({ appointment: a, close, businessId, onChanged, onDen
       <section aria-label="Appointment staffing"><h4>Staffing</h4><dl className="calendar-detail-facts"><dt>Detailers</dt><dd>{a.crew_size}</dd><dt>Lead Detailer</dt><dd>{a.lead_detailer || 'None designated'}</dd></dl></section>
     </div>
     <details className="calendar-timezone-details"><summary>Timezone details</summary><dl className="calendar-detail-facts"><dt>Shop timezone</dt><dd>{a.timezone}</dd><dt>Start offset</dt><dd>{offset(a.starts_at, a.timezone)}</dd><dt>End offset</dt><dd>{offset(a.ends_at, a.timezone)}</dd></dl></details>
+    <AppointmentDestination businessId={businessId} appointmentId={a.id} />
     <AppointmentCrew businessId={businessId} shopId={a.shop_id} appointmentId={a.id} editable={['pending', 'confirmed'].includes(a.status)} onChanged={onChanged} onDenied={onDenied} />
   </section>
 }

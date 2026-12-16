@@ -8,7 +8,7 @@ defmodule SchedulerApi.JobAssignmentFixtures do
   alias SchedulerApi.Organizations.Business
   alias SchedulerApi.Employment.WorkSchedules
 
-  def job_fixture do
+  def job_fixture(opts \\ []) do
     %{shop: shop, price: price} = other_business_price_fixture()
     business = Repo.get!(Business, shop.business_id)
     owner = active_user_fixture()
@@ -18,7 +18,20 @@ defmodule SchedulerApi.JobAssignmentFixtures do
     {employee_membership, employee_grant} = grant_fixture(detailer, shop, :employee)
     employment = employment_fixture(%{}, business: business, user: detailer)
     {:ok, assignment} = Employment.assign_shop(employment, shop, %{starts_on: ~D[2026-01-01]})
-    {:ok, booking} = Appointments.create_appointment(shop, booking_attrs(price))
+
+    {:ok, booking} =
+      case Keyword.fetch(opts, :destination) do
+        {:ok, {address, instructions}} ->
+          Appointments.create_mobile_appointment(
+            shop,
+            booking_attrs(price),
+            address,
+            instructions
+          )
+
+        :error ->
+          Appointments.create_appointment(shop, booking_attrs(price))
+      end
 
     c = %{
       shop: shop,
