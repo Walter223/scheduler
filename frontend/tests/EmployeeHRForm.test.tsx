@@ -161,3 +161,43 @@ test('Escape cannot dismiss a pending save and becomes available after completio
   fireEvent(dialog,new Event('cancel',{cancelable:true}))
   expect(close).toHaveBeenCalledOnce()
 })
+
+test('home address validation focuses the invalid field and submits only approved fields', async () => {
+  const mock = fetcher(), { saved } = mount('contact', { employee: { ...employee, home_address: 'Legacy home' } })
+  fireEvent.click(screen.getByLabelText('Include a structured home address'))
+  const submit = () => fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+  const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
+  change('Country', 'CA')
+  change('Street address', '10 rue de l’Été')
+  change('City or town', 'Montréal')
+  change('Province or territory', 'Québec')
+  change('Postal code', '12345')
+  submit()
+  expect(mock).not.toHaveBeenCalled()
+  expect(document.activeElement).toBe(screen.getByLabelText('Postal code'))
+  expect(screen.getByRole('alert').textContent).toContain('H2X 1Y4')
+  change('Postal code', 'H2X 1Y4')
+  submit()
+  await waitFor(() => expect(saved).toHaveBeenCalled())
+  const [, options] = (mock.mock.calls as unknown as [string, RequestInit][])[1]!
+  const body = JSON.parse(options.body as string)
+  expect(body.home_address_details).toEqual({ country_code: 'CA', address_line1: '10 rue de l’Été', city: 'Montréal', region: 'Québec', postal_code: 'H2X 1Y4' })
+  expect(body).not.toHaveProperty('home_address')
+})
+
+test('clearing a structured address leaves the unparsed legacy address unchanged', async () => {
+  const mock = fetcher()
+  const { saved } = mount('contact', { employee: {
+    ...employee, home_address: 'Suite 2\r\nUnparsed original',
+    home_address_details: { country_code: 'US', address_line1: 'Private Way', city: 'Boston', region: 'MA', postal_code: '02108' },
+  } })
+  expect(screen.getByLabelText('ZIP code')).toHaveProperty('value', '02108')
+  fireEvent.click(screen.getByLabelText('Include a structured home address'))
+  expect(screen.getByRole('status').textContent).toMatch(/Saving will clear/)
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+  await waitFor(() => expect(saved).toHaveBeenCalled())
+  const [, options] = (mock.mock.calls as unknown as [string, RequestInit][])[1]!
+  const body = JSON.parse(options.body as string)
+  expect(body.home_address_details).toBeNull()
+  expect(body).not.toHaveProperty('home_address')
+})

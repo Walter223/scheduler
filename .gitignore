@@ -13,3 +13,6 @@ __pycache__/
 
 # Sanitized CI reports (raw runner/test artifacts are never uploaded).
 /ci-artifacts/
+
+# Finder metadata at any depth.
+.DS_Store

@@ -328,15 +328,17 @@ The launcher now checks the **effective** development Repo connection using
 postgres, standard port 5432 and loopback host/server address are permitted. CI,
 non-dev MIX_ENV, DATABASE_URL overrides, remote/socket targets and unknown applied
 migration versions fail closed. No credentials or raw configuration are printed.
-The launcher always injects opt-in OIDC and requires the existing ignored secret;
-this does not change environment/configuration of an already-running process.
+The normal start and check commands inject opt-in OIDC and require the existing
+ignored secret. Migration runs with OIDC disabled for the database tooling.
 
 - `python3 scripts/dev-backend.py --check`: read-only database/schema/config check;
   occupied port allowed, no backup/migration/start.
 - `python3 scripts/dev-backend.py`: start only when schema is current and 4000 free.
 - `python3 scripts/dev-backend.py --migrate --confirm-database scheduler_api_dev`:
-  explicit local migration authorization followed by startup. Review pending files
-  first; port 4000 must be free. Stop a user-owned backend only with permission.
+  explicit local migration authorization. Review pending files first. A verified
+  launcher-owned backend may be paused and restored in the background after
+  verification if Keycloak discovery is available. Unmanaged listeners are
+  preserved and reported. See [development commands](../docs/development-commands.md#explicit-migration-separate-operation).
 
 Opt-in writes a custom `pg_dump` archive under `.local/backups/` (git ignored,
 private directory and 0600 archive), verifies full `pg_restore` decoding without

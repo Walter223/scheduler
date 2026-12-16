@@ -36,7 +36,16 @@ defmodule SchedulerApi.RehireTest do
       })
 
     {:ok, _} =
-      HR.update_contact(c.credential, c.employment, %{home_address: "Prior private address"})
+      HR.update_contact(c.credential, c.employment, %{
+        home_address: "Prior private address",
+        home_address_details: %{
+          "country_code" => "US",
+          "address_line1" => "2 Private Way",
+          "city" => "Boston",
+          "region" => "MA",
+          "postal_code" => "02108"
+        }
+      })
 
     {:ok, _, old_token} = Accounts.create_session(c.detailer)
     {:ok, _} = terminate(c)
@@ -50,6 +59,8 @@ defmodule SchedulerApi.RehireTest do
     assert Repo.reload!(c.employment).status == :ended
     period = Repo.get!(EmploymentRecord, new.id)
     assert period.user_id == c.detailer.id and period.home_address == nil
+    assert is_nil(period.home_address_details)
+    assert Repo.reload!(c.employment).home_address_details["postal_code"] == "02108"
     assert Repo.reload!(c.employee_membership).status == :revoked
 
     assert {Repo.aggregate(ShopAssignment, :count), Repo.aggregate(WorkShift, :count),

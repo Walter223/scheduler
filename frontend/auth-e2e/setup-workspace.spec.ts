@@ -1,3 +1,4 @@
+import { fillAddress } from './pages/address'
 import {captureRoot} from '../ci/capture-root'
 import { readFileSync, mkdirSync } from 'node:fs'
 import { test, expect } from '../ci/test'
@@ -19,7 +20,7 @@ test('real Owner edits, resumes and reviews multi-location proposals with confli
   await setup.getByRole('button',{name:'Your business',exact:true}).click()
   await setup.getByRole('button',{name:'Locations',exact:true}).click()
   const first=setup.getByRole('group',{name:'Location 1',exact:true})
-  await first.getByLabel('Shop address', {exact:true}).fill('100 Fictional Way')
+  await fillAddress(first, '100 Fictional Way')
   await first.getByRole('combobox',{name:'Location timezone'}).fill('Invalid/Zone')
   await setup.getByRole('button',{name:'Save draft',exact:true}).click()
   await expect(setup.getByRole('status')).toContainText('not saved')
@@ -28,8 +29,9 @@ test('real Owner edits, resumes and reviews multi-location proposals with confli
   await setup.getByRole('button',{name:'Add another planned location'}).click()
   await setup.getByRole('group',{name:'Location 2',exact:true}).getByLabel('Location name').fill('Mobile preview')
   const second=setup.getByRole('group',{name:'Location 2',exact:true})
-  await second.getByLabel('Shop address',{exact:true}).fill('200 Fictional Way')
+  await fillAddress(second, '200 Fictional Way')
   await second.getByRole('radio',{name:/Both/}).check()
+  await fillAddress(second, '300 Private Lane', 'Private dispatch base')
   await second.getByLabel('Cities or service areas (one per line)').fill('Denver')
   await second.getByRole('combobox',{name:'Where does your team start?',exact:true}).selectOption('this_location')
   await second.getByLabel('Extra travel time (minutes)').fill('30')
@@ -44,6 +46,8 @@ test('real Owner edits, resumes and reviews multi-location proposals with confli
   await page.reload()
   await setup.getByRole('button',{name:'Review & finish',exact:true}).click()
   await expect(setup.getByText(/2 locations · 0 team members · 0 services/)).toBeVisible()
+  await expect(setup.getByText(/Shop address · 200 Fictional Way/)).toBeVisible()
+  await expect(setup.getByText(/Private dispatch base · 300 Private Lane/)).toBeVisible()
   await setup.screenshot({path:`${captureRoot}/magnum-setup/review.png`})
   await page.evaluate(async () => {
     const business = (await (await fetch('/api/admin/context')).json()).businesses[0]

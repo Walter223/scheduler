@@ -73,9 +73,13 @@ after proof expiry requires verification again; it never automatically creates a
 second business. Do not present a frontend-only success marker as provisioning proof.
 
 Timezone suggestions come from read-only GET /auth/signup/timezones using the same
-PostgreSQL timezone catalog as provisioning validation. The native searchable
-combobox exposes exact identifiers and region/city labels, including aliases.
-Browser timezone is only an editable initial suggestion. Phoenix validates writes.
+PostgreSQL timezone catalog as provisioning validation. Signup and Setup share
+a searchable combobox. Opening it shows all returned identifiers, including
+aliases, with common US locations first. Type a city, region or identifier, then
+use the arrows and Enter or tap an option. Escape cancels an open search.
+Only a supported browser zone is suggested for a new shop. A failed or empty
+catalog offers retry or exact identifier entry. Review freezes the selection.
+Phoenix validates writes. A draft zone never changes public scheduling.
 
 Booking website address and first-shop identifiers derive from names until edited.
 They reserve identifiers, not published sites. FieldHelp is a reusable native

@@ -43,8 +43,11 @@ test('renames retain category keys; removed category and shop scopes require exp
   fireEvent.change(screen.getByLabelText('Category 1 name'),{target:{value:'Renamed car'}})
   expect(saved().services[0].prices[0].category_key).toBe('car')
   fireEvent.click(screen.getByRole('button',{name:'Remove category Renamed car'}))
-  expect(screen.getByText(/Prices reference a removed category/)).toBeTruthy()
-  fireEvent.click(screen.getByRole('button',{name:'Clear unavailable category prices'}))
+  expect(document.activeElement).toBe(screen.getByRole('button',{name:'Keep category'}))
+  fireEvent.click(screen.getByRole('button',{name:'Keep category'}))
+  expect(saved().services[0].prices).toEqual(service.prices)
+  fireEvent.click(screen.getByRole('button',{name:'Remove category Renamed car'}))
+  fireEvent.click(screen.getByRole('button',{name:'Remove and clear prices'}))
   expect(saved().services[0].prices).toEqual([{category_key:'van',price_cents:23456}])
   fireEvent.click(within(screen.getByRole('group',{name:'Proposed shop availability'})).getByLabelText('Second'))
   fireEvent.click(screen.getByText('Shop-specific pricing and duration'))
@@ -113,4 +116,50 @@ test('existing server collection bounds are explicit rather than promising unlim
   render(<Editor initial={Array.from({length:100},(_,i)=>({...service,key:`service-${i}`,name:`Service ${i}`}))} />)
   expect(screen.getByRole('button',{name:'Add service'})).toHaveProperty('disabled',true)
   expect(screen.getByText(/current draft supports up to 100 services/)).toBeTruthy()
+})
+
+test('legacy unmatched prices still require explicit cleanup',()=>{
+  render(<Editor initial={[{...service,prices:[...service.prices,{category_key:'missing',price_cents:120}]}]} />)
+  expect(screen.getByText(/Prices reference a removed category/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button',{name:'Clear unavailable category prices'}))
+  expect(saved().services[0].prices).toEqual(service.prices)
+})
+
+test('category changes preserve unrelated prices and explain the impact on every service and override',()=>{
+  const local = {location_key:'second',prices:service.prices,duration_minutes:45}
+  render(<Editor initial={[{...service,overrides:[local]},{...service,key:'wax',name:'Wax'}]} />)
+  fireEvent.click(screen.getByRole('button',{name:'Add vehicle category'}))
+  const name = screen.getByLabelText('Category 3 name')
+  expect(document.activeElement).toBe(name)
+  fireEvent.blur(name)
+  expect(screen.getByText('Enter a category name.')).toBeTruthy()
+  fireEvent.change(name,{target:{value:'CITY CAR'}})
+  expect(screen.getAllByText(/different name for each/)).toHaveLength(2)
+  fireEvent.change(name,{target:{value:'Large truck'}})
+  expect(name.getAttribute('aria-invalid')).toBe('false')
+  expect(saved().services[0].overrides).toEqual([local])
+  fireEvent.click(screen.getByRole('button',{name:'Remove category City car'}))
+  expect(screen.getByText(/clears 3 draft prices/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button',{name:'Remove and clear prices'}))
+  expect(document.activeElement).toBe(screen.getByLabelText('Category 1 name'))
+  for(const row of saved().services) expect(row.prices).toEqual([service.prices[1]])
+  expect(saved().services[0].overrides).toEqual([{...local,prices:[service.prices[1]]}])
+})
+
+test('whole and fractional dollars retain exact cents and invalid input is never rounded',()=>{
+  render(<Editor initial={[service]} />)
+  const input = screen.getByLabelText('City car price (USD)')
+  fireEvent.blur(input)
+  const amount = () => saved().services[0].prices.find((p:{category_key:string})=>p.category_key==='car').price_cents
+  for(const [value,cents] of Object.entries({'145':14500,'145.5':14550,'145.50':14550,'0.01':1,'1000000.00':100000000})){
+    fireEvent.change(input,{target:{value}})
+    expect(input.getAttribute('aria-invalid')).toBe('false')
+    expect(amount()).toBe(cents)
+  }
+  for(const value of ['145.555','-1','145.','1e2','$50','zero','0','1000000.01','12345678']){
+    fireEvent.change(input,{target:{value}})
+    expect(input.getAttribute('aria-invalid')).toBe('true')
+    expect(input).toHaveProperty('value',value)
+    expect(amount()).not.toBe(14556)
+  }
 })

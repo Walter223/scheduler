@@ -10,10 +10,12 @@ import CatalogEditor, { CatalogReview } from './CatalogEditor'
 import type { CatalogDraft, ServiceDraft } from './CatalogEditor'
 import type { StaffProposal } from './StaffEditor'
 import LocationEditor from './LocationEditor'
-import {locationErrors,cleanLocationInputs} from './locationDraft'
+import { formatAddress } from '../utils/address'
+import { useTimezones } from './useTimezones'
+import {assignableLocations,locationErrors,cleanLocationInputs,legacyAddressOnly} from './locationDraft'
 import type {Location,Defaults,LocationErrors} from './LocationEditor'
 type Proposal = { locations: Location[]; defaults: Defaults; employees: StaffProposal[]; services: ServiceDraft[]; catalog: CatalogDraft; branding: Record<string, unknown> }
-type Draft = { revision: number; schema_version: number; state: string; proposal: Proposal; applied: {shops: {id: number; name: string; timezone: string}[]} }
+type Draft = { address_lookup_enabled?: boolean; revision: number; schema_version: number; state: string; proposal: Proposal; applied: {shops: {id: number; name: string; timezone: string}[]} }
 const states:readonly string[] = onboardingStates
 // Legacy proposals are only adapted in memory. Missing description/shop scope must
 // be explicitly completed; no catalog/domain record or stored receipt is rewritten.
@@ -23,6 +25,16 @@ function normalizeCatalog(proposal: Proposal, shops:Draft['applied']['shops']=[]
   const legacy = proposal.services as unknown as {name: string; duration_minutes: number; price_cents: number}[]
   return {...proposal, catalog: {version: 1, currency: 'USD', vehicle_categories: legacy.length ? [{key: 'legacy-standard', name: 'Standard'}] : []}, services: legacy.map((s, i)=>({version: 2, key: `legacy-service-${i}`, name: s.name, description: '', duration_minutes: s.duration_minutes, status: 'planned', delivery_mode: 'in_shop', location_keys: [], prices: [{category_key: 'legacy-standard', price_cents: s.price_cents}], overrides: []}))}
 }
+function locationReferences(proposal: Proposal, key: string) {
+  const refs = []
+  if (proposal.employees.some(p=>p.location_keys.includes(key) || p.responsibilities.shop_management_keys.includes(key)
+    || p.access_roles.some(role=>role.location_keys.includes(key)))) refs.push('team assignments')
+  if (proposal.services.some(s=>s.location_keys.includes(key) || s.overrides.some(o=>o.location_key===key))) refs.push('services')
+  if (proposal.defaults.mobile?.dispatch_location_key === key ||
+      proposal.locations.some(l=>l.key!==key && l.mobile?.dispatch_location_key===key)) refs.push('mobile dispatch')
+  return refs.join(', ')
+}
+
 export default function SetupWorkspace({ businessId }: { businessId: number }) {
   const [guideOpen, setGuideOpen] = useState(false)
   const [guideLoaded, setGuideLoaded] = useState(false)
@@ -39,7 +51,13 @@ export default function SetupWorkspace({ businessId }: { businessId: number }) {
   const [tab, setTab] = useState<SetupStep>('Business')
   const [message, setMessage] = useState('Loading setup…')
   const [errors,setErrors]=useState<LocationErrors>({})
-  const [zones,setZones]=useState<string[]>([])
+  const catalog = useTimezones(!!draft)
+  const {zones} = catalog
+  // During a catalog outage keep previously authorized identifiers usable for assignments.
+  const knownZones = zones.length || !draft ? zones : [
+    ...draft.applied.shops.map(shop=>shop.timezone),
+    ...draft.proposal.locations.map(l=>l.timezone ?? draft.proposal.defaults.timezone ?? ''),
+  ]
   const [dirty, setDirty] = useState(false)
   const [busy, setBusy] = useState(false)
   const [reload, setReload] = useState(0)
@@ -80,12 +98,34 @@ export default function SetupWorkspace({ businessId }: { businessId: number }) {
     }
   }, [tab, draft])
 
+  // This includes full-page business switches and the Admin return link.
+  // Losing authorization must always unmount the plan without a prompt.
   useEffect(() => {
-    if (invalid && !busy) {
-      const first = editor.current?.querySelector<HTMLElement>('[aria-invalid=true]:not(:disabled)')
-      if (first?.getClientRects().length) first.focus()
-      else feedback.current?.focus()
+    if (!draft || !(dirty || busy || guideBusy || uncertain)) return
+    function warn(event: BeforeUnloadEvent) {
+      event.preventDefault()
+      event.returnValue = true
     }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [draft, dirty, busy, guideBusy, uncertain])
+
+  useEffect(() => {
+    if (!invalid || busy) return
+    const first = editor.current?.querySelector<HTMLElement>('[aria-invalid=true]:not(:disabled)')
+    if (!first) {
+      feedback.current?.focus()
+      return
+    }
+    const card = first.closest<HTMLElement>('.catalog-service-body[hidden]')
+    if (card) {
+      card.parentElement?.querySelector<HTMLButtonElement>('button[aria-expanded=false]')?.click()
+    }
+    for (let el = first.parentElement; el; el = el.parentElement) {
+      if (el instanceof HTMLDetailsElement) el.open = true
+    }
+    const frame = requestAnimationFrame(() => { if (first.isConnected) first.focus() })
+    return () => cancelAnimationFrame(frame)
   }, [invalid, busy])
 
   function select(step: SetupStep) {
@@ -103,6 +143,8 @@ export default function SetupWorkspace({ businessId }: { businessId: number }) {
   function denied() {
     resumedBusiness.current = null
     setGuideOpen(false)
+    setGuideLoaded(false)
+    setDirty(false)
     request.current = null
     setCanBegin(false)
     setDraft(null)
@@ -118,16 +160,24 @@ export default function SetupWorkspace({ businessId }: { businessId: number }) {
       if (begin) request.current = {body: '{}', advance: true}
       else {
         if (!draft || !proposal || draft.state === 'completed') return
-        const submitted = tab === 'Locations' ? cleanLocationInputs(proposal) : proposal
-        if (tab === 'Locations') {
-          const issues = locationErrors(submitted.locations, submitted.defaults, zones, advance)
-          setErrors(issues)
-          if (Object.keys(issues).length) {
-            setMessage('Location details were not saved. Check the highlighted fields.')
-            return
-          }
-        }
+        const submitted = cleanLocationInputs(proposal)
+        // Saving validates the entire proposal, including steps edited earlier.
         const state = advance ? onboardingProgress(draft).nextState : draft.state
+        const requireLocations = advance && state !== draft.state && state !== 'locations'
+        const issues = locationErrors(submitted.locations, submitted.defaults, zones, requireLocations)
+        setErrors(issues)
+        if (Object.keys(issues).length) {
+          setMessage('Location details were not saved. Check the highlighted fields.')
+          if (tab !== 'Locations') setTab('Locations')
+          return
+        }
+        const eligible = assignableLocations(submitted.locations, submitted.defaults, knownZones, draft.applied.shops)
+        if (submitted.employees.some(person=>person.location_keys.some(key=>!eligible.some(l=>l.key===key)))) {
+          setMessage('Draft not saved. Complete the assigned locations or clear the unavailable assignments.')
+          setInvalid(true)
+          select('Staff')
+          return
+        }
         const confirm = advance && tab === 'Review' && (draft.state === 'review' || draft.state === 'ready_to_publish')
         const body = JSON.stringify({
           revision: draft.revision, request_id: crypto.randomUUID(), state, proposal: submitted,
@@ -145,9 +195,11 @@ export default function SetupWorkspace({ businessId }: { businessId: number }) {
       const status = await fetch('/api/me', {cache: 'no-store', signal})
       if (signal.aborted) return
       if (status.status === 401 || status.status === 403) return denied()
+      if (!status.ok) throw Error('Session check unavailable')
       const session = await status.json()
       if (signal.aborted) return
-      if (!status.ok || !session.authenticated || !session.csrf_token) return denied()
+      if (session.authenticated === false) return denied()
+      if (!session.authenticated || !session.csrf_token) throw Error('Session check unavailable')
       const response = await fetch(path, {
         method: begin ? 'POST' : 'PUT', signal, body: attempt.body,
         headers: {'Content-Type': 'application/json', 'x-csrf-token': session.csrf_token},
@@ -169,7 +221,8 @@ export default function SetupWorkspace({ businessId }: { businessId: number }) {
           Business: 'Check the first shop and any changes in other steps.',
           Locations: 'Check the location names, timezones and service areas.',
           Staff: 'Check each name, work email, classification and selected shop.',
-          Services: 'Check category names, prices, duration and shop selections. Add at least one service to continue.',
+          Services: proposal?.services.length ? 'Check category names, prices, duration and shop selections.'
+            : 'Add at least one service to continue, or save your draft for later.',
           Branding: 'Check your display name, contact details, colors and style.',
           Review: 'Check locations, team details, service prices and branding before confirming.',
         }
@@ -223,6 +276,8 @@ export default function SetupWorkspace({ businessId }: { businessId: number }) {
     {canBegin && <small>Private drafts don’t change live shops or turn on online booking.</small>}
   </section>
 
+  const teamLocations = tab === 'Staff'
+    ? assignableLocations(proposal.locations, proposal.defaults, knownZones, draft.applied.shops) : []
   const progress = onboardingProgress(draft)
   const current = progress.active === tab
   const action = draft.state === 'review' ? 'Confirm draft review'
@@ -251,11 +306,12 @@ export default function SetupWorkspace({ businessId }: { businessId: number }) {
           })}</ul>
           <p>You can add more locations in the next step. Saving won’t create a second shop.</p>
         </>}
-        {tab === 'Locations' && <LocationEditor locations={proposal.locations} defaults={proposal.defaults} shops={draft.applied.shops}
-          disabled={locked} errors={errors} onZones={setZones}
+        {tab === 'Locations' && <LocationEditor lookup={draft.address_lookup_enabled && !locked ? {path:path + '/address-lookup', denied} : undefined} locations={proposal.locations} defaults={proposal.defaults} shops={draft.applied.shops}
+          disabled={locked} errors={errors} catalog={catalog} referencedBy={key=>locationReferences(proposal,key)}
           onChange={locations => { setErrors({}); edit({...proposal, locations}) }}
           onDefaults={defaults => { setErrors({}); edit({...proposal, defaults}) }} />}
-        {tab === 'Staff' && <StaffEditor staff={proposal.employees} locations={proposal.locations} disabled={locked}
+        {tab === 'Staff' && <StaffEditor staff={proposal.employees} locations={teamLocations} disabled={locked}
+          onLocations={() => select('Locations')}
           showErrors={invalid} onChange={employees => edit({...proposal, employees})} />}
         {tab === 'Services' && <CatalogEditor catalog={proposal.catalog} services={proposal.services}
           locations={proposal.locations} disabled={locked} showErrors={invalid}
@@ -316,7 +372,12 @@ function SetupReview({proposal, confirmed, finished, dirty, onSelect, locked}: {
         const mode = l.operating_model || proposal.defaults.operating_model
         return <article key={l.key}>
           <strong>{l.name}</strong>
-          <p>{l.address || 'Address missing'} · {l.timezone || proposal.defaults.timezone || 'Timezone missing'} · {modes[mode || ''] || 'Choose how you work'}</p>
+          <p>{(l.timezone ?? proposal.defaults.timezone) || 'Timezone missing'} · {modes[mode || ''] || 'Choose how you work'}</p>
+          {l.address && <p>Original address (private) · {l.address}</p>}
+          {!legacyAddressOnly(l) && <>
+            {mode !== 'mobile' && <p>Shop address · {l.shop_address ? formatAddress(l.shop_address) : 'Address missing'}</p>}
+            {mode !== 'in_shop' && <p>Private dispatch base · {l.dispatch_address ? formatAddress(l.dispatch_address) : 'Address missing'}</p>}
+          </>}
           {mode !== 'in_shop' && <p>Areas: {mobile.service_areas?.join(', ') || 'Not specified'} · Starts at {mobile.dispatch_source === 'this_location' ? l.name : shop(mobile.dispatch_location_key)} · Travel time: {mobile.travel_buffer_minutes ?? '—'} min</p>}
         </article>
       })}

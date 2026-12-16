@@ -1,3 +1,4 @@
+import { fillAddress } from './pages/address'
 import {captureRoot} from '../ci/capture-root'
 import { readFileSync, mkdirSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
@@ -177,9 +178,11 @@ for (const kind of ['owner', 'manager']) {
     dialog = page.locator('dialog.employee-hr-dialog')
     await dialog.getByLabel('Last name', { exact: true }).fill(`${kind} Edited`)
     await dialog.getByLabel('Phone', { exact: true }).fill('303-555-0123')
-    await dialog.getByLabel('Home address', { exact: true }).fill('Updated fixture address')
+    await dialog.getByLabel('Include a structured home address').check()
+    await fillAddress(dialog, 'Updated fixture address', 'Home address', 'Boston', 'MA', '02108')
     await dialog.getByRole('button', { name: 'Save changes' }).click()
     await expect(profile.getByRole('heading', { name: `Created ${kind} Edited` })).toBeVisible()
+    await expect(profile.getByText('Updated fixture address, Boston, MA, 02108, United States', { exact: true })).toBeVisible()
     await profile.getByRole('button', { name: 'Change classification', exact: true }).click()
     dialog = page.locator('dialog.employee-hr-dialog')
     await dialog.getByLabel('Employment classification').selectOption('shop_manager')
@@ -261,7 +264,7 @@ for (const kind of ['owner', 'manager']) {
     await expect(profile.getByText(/A new employment period was created/)).toBeVisible()
     const after = (await profile.getByText(/Stable employee #/).innerText()).match(/Stable employee #(\d+) · Period #(\d+)/)!
     expect(after[1]).toBe(before[1]); expect(after[2]).not.toBe(before[2])
-    await expect(profile.getByText('Updated fixture address', { exact: true })).toHaveCount(0)
+    await expect(profile.getByText(/Updated fixture address/)).toHaveCount(0)
     await expect(profile.getByText('Shop assignments: None recorded', { exact: true })).toBeVisible()
     await expect(profile.getByText(/Termination recorded/)).toBeVisible()
     await expect(profile.getByText(/Rehire period/)).toBeVisible()

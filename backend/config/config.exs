@@ -44,6 +44,7 @@ config :logger, :default_formatter,
 config :phoenix, :json_library, Jason
 
 config :phoenix, :filter_parameters, [
+  "address",
   "password",
   "secret",
   "token",

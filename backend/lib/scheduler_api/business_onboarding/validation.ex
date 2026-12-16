@@ -1,7 +1,7 @@
 defmodule SchedulerApi.BusinessOnboarding.Validation do
   @moduledoc false
   import Ecto.Query
-  alias SchedulerApi.Repo
+  alias SchedulerApi.{Address, Repo}
   @sections ~w(locations defaults employees services branding)
   @models ~w(in_shop mobile both)
   @mobile ~w(service_areas dispatch_source dispatch_location_key travel_buffer_minutes)
@@ -16,7 +16,10 @@ defmodule SchedulerApi.BusinessOnboarding.Validation do
         zone?(l["timezone"]) and l["operating_model"] in @models
       end) and
       references?(p) and
-      SchedulerApi.BusinessOnboarding.StaffValidation.valid?(p["employees"], p["locations"]) and
+      SchedulerApi.BusinessOnboarding.StaffValidation.valid?(
+        p["employees"],
+        Enum.filter(effective_locations(p), &location_complete?/1)
+      ) and
       SchedulerApi.BusinessOnboarding.CatalogValidation.valid?(p) and
       SchedulerApi.BusinessOnboarding.BrandingValidation.valid?(p["branding"])
   end
@@ -41,23 +44,38 @@ defmodule SchedulerApi.BusinessOnboarding.Validation do
     end)
   end
 
-  def locations_complete?(p) do
-    Enum.all?(effective_locations(p), fn l ->
-      text?(l["address"], 1000) and
-        (l["operating_model"] == "in_shop" or
-           (is_list(l["mobile"]["service_areas"]) and l["mobile"]["service_areas"] != [] and
-              l["mobile"]["dispatch_source"] in ~w(this_location location_key) and
-              integer?(l["mobile"]["travel_buffer_minutes"], 0, 240)))
-    end)
+  def locations_complete?(p), do: Enum.all?(effective_locations(p), &location_complete?/1)
+
+  # An incomplete location may be saved for later, but cannot support staff.
+  defp location_complete?(l) do
+    addresses_complete?(l) and
+      (l["operating_model"] == "in_shop" or
+         (is_list(l["mobile"]["service_areas"]) and l["mobile"]["service_areas"] != [] and
+            l["mobile"]["dispatch_source"] in ~w(this_location location_key) and
+            integer?(l["mobile"]["travel_buffer_minutes"], 0, 240)))
+  end
+
+  # Keep untouched v1 text unclassified. As soon as an owner starts entering
+  # structured data, legacy text cannot fill either purpose implicitly.
+  defp addresses_complete?(l) do
+    if Map.has_key?(l, "shop_address") or Map.has_key?(l, "dispatch_address") do
+      (l["operating_model"] == "mobile" or Address.valid?(l["shop_address"])) and
+        (l["operating_model"] == "in_shop" or Address.valid?(l["dispatch_address"]))
+    else
+      text?(l["address"], 1000)
+    end
   end
 
   defp location?(l, business_id) do
     keys?(
       l,
-      ~w(key existing_shop_id name address timezone operating_model mobile),
+      ~w(key existing_shop_id name address shop_address dispatch_address timezone operating_model mobile),
       ~w(key name)
     ) and
       key?(l["key"]) and text?(l["name"], 255) and optional_text?(l, "address", 1000) and
+      Enum.all?(~w(shop_address dispatch_address), fn field ->
+        not Map.has_key?(l, field) or Address.valid_draft?(l[field])
+      end) and
       (not Map.has_key?(l, "timezone") or zone?(l["timezone"])) and
       (not Map.has_key?(l, "operating_model") or l["operating_model"] in @models) and
       (not Map.has_key?(l, "mobile") or mobile?(l["mobile"])) and

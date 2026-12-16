@@ -56,6 +56,73 @@ defmodule SchedulerApi.BusinessOnboardingLocationsTest do
       "proposal" => p
     }
 
+  test "distinct shop and private base survive retry and reload without assigning meaning to legacy text",
+       c do
+    shop = %{
+      "country_code" => "CA",
+      "address_line1" => "14 rue École",
+      "city" => "Québec",
+      "region" => "QC",
+      "postal_code" => "G1R 2A1"
+    }
+
+    dispatch = %{
+      "country_code" => "MX",
+      "address_line1" => "3 Avenida Ficticia",
+      "city" => "México",
+      "region" => "CDMX",
+      "postal_code" => "01000",
+      "municipality" => "Álvaro Obregón"
+    }
+
+    path = ["locations", Access.at(1)]
+
+    proposal =
+      update_in(
+        c.p,
+        path,
+        &Map.merge(&1, %{"shop_address" => shop, "dispatch_address" => dispatch})
+      )
+
+    req = request(c, proposal)
+    before = Repo.all(Shop)
+    assert {:ok, saved} = Workflow.update(c.token, c.shop.business_id, req)
+    assert {:ok, ^saved} = Workflow.update(c.token, c.shop.business_id, req)
+    assert {:ok, ^saved} = Workflow.get(c.token, c.shop.business_id)
+    assert saved["proposal"] == proposal
+    assert get_in(saved["proposal"], path ++ ["address"]) == "200 Fictional Way"
+    assert Repo.all(Shop) == before
+    refute saved["readiness"]["published"]
+
+    advance = %{
+      req
+      | "revision" => saved["revision"],
+        "request_id" => Ecto.UUID.generate(),
+        "state" => "employees"
+    }
+
+    for key <- ~w(shop_address dispatch_address) do
+      incomplete = update_in(proposal, path, &Map.delete(&1, key))
+
+      assert {:error, :incomplete_draft} =
+               Workflow.update(c.token, c.shop.business_id, %{advance | "proposal" => incomplete})
+
+      invalid = put_in(proposal, path ++ [key, "postal_code"], "bad")
+
+      assert {:error, :invalid_input} =
+               Workflow.update(c.token, c.shop.business_id, %{advance | "proposal" => invalid})
+    end
+
+    assert {:ok, _} = Workflow.update(c.token, c.shop.business_id, advance)
+    stranger = active_user_fixture()
+    grant_fixture(stranger, c.shop, :shop_manager)
+    {_s, t} = session_fixture(stranger)
+    assert {:error, :forbidden} = Workflow.get(%SessionCredential{value: t}, c.shop.business_id)
+
+    assert {:error, :forbidden} =
+             Workflow.update(%SessionCredential{value: t}, c.shop.business_id, req)
+  end
+
   test "multiple locations resume with inherited defaults and overrides without duplicating initial shop",
        c do
     before = Repo.all(Shop)

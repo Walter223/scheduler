@@ -8,11 +8,13 @@ invitations or platform administration is added. Classification never grants RBA
 
 - `create_employment(credential, business, attrs, opts)` creates an active,
   **unlinked** business-owned employment record. Allowed fields: `first_name`,
-  `last_name`, `classification`, `starts_on`, `phone`, `email`, `home_address`.
+  `last_name`, `classification`, `starts_on`, `phone`, `email`, `home_address`, `home_address_details`.
   No account is created or matched by email; `user_id` and role fields are rejected.
 - `update_contact(credential, employment, attrs, opts)` accepts only `first_name`,
-  `last_name`, `phone`, `email`, `home_address`. Names are required/max 100; optional
+  `last_name`, `phone`, `email`, `home_address`, `home_address_details`. Names are required/max 100; optional
   fields can be cleared, are trimmed, and have existing DB size limits (32/320/1000).
+  The separate [structured value](../docs/structured-addresses.md) is validated
+  as a whole and uses the logical `home_address` audit field without values.
   Supplied email must have a basic email shape. Unknown or duplicate atom/string
   keys reject the entire request; no partial mass assignment occurs.
 - `change_classification(credential, employment, classification, opts)` accepts

@@ -1,0 +1,20 @@
+.zone-control { position:relative; display:flex; align-items:center; }
+:is(.admin-shell, .signup-panel) .zone-control input { padding-right:44px; margin-top:0; }
+:is(.admin-shell, .signup-panel) .zone-control button {
+  position:absolute; inset:0 0 0 auto; width:42px; min-height:0; padding:0; border:0;
+  color:var(--admin-accent, var(--accent)); background:transparent; font-size:21px; cursor:pointer;
+}
+.zone-options {
+  position:absolute; top:100%; left:0; right:0; z-index:6;
+  margin-top:6px; max-height:min(35vh, 260px); overflow:auto; overscroll-behavior:contain;
+  border:1px solid #526380; border-radius:9px; background:#0c1421;
+}
+/* The timezone is the last signup field. Keep Review business clickable even
+   when focus opens suggestions for an already selected browser default. */
+.signup-panel .zone-options { top:auto; bottom:100%; margin:0 0 6px; }
+.zone-options:empty { display:none; }
+.zone-options [role=option] { padding:9px 12px; cursor:pointer; overflow-wrap:anywhere; font-size:14px; }
+.zone-options [aria-selected=true] { box-shadow:inset 3px 0 #79edf5; background:#16303c; }
+.zone-options [role=option]:hover, .zone-options [data-active=true] { background:#293c58; outline:2px solid #c1b5fb; outline-offset:-2px; }
+:is(.admin-shell, .signup-panel) .zone-options small { display:block; margin:0; color:#c3cddd; font-size:12px; }
+.zone-help { display:block; margin-block:5px; overflow-wrap:anywhere; }

@@ -1,6 +1,6 @@
 # Magnum: UX, activation, addresses and full-business QA
 
-Repository audit on 2026-12-11, updated for UX-E on 2026-12-12.
+Repository audit on 2026-12-11, updated for DATA-1A on 2026-12-13.
 This proposal tracks the implemented signup and **draft-only** setup experience. No publication, address schema, add-on or permission change
 is approved or implemented by this document. Source implementation takes precedence
 over older milestone documentation and roadmap statements.
@@ -11,7 +11,7 @@ over older milestone documentation and roadmap statements.
 |---|---|---|
 | Identity and signup | `/platform` → `/signup`; signup-purpose Keycloak registration/login, verified browser-bound proof, atomic business/first-shop/membership/Owner creation; named success, then ordinary login. [Signup](../frontend/SIGNUP.md), [Provisioning](../backend/BUSINESS_PROVISIONING.md). | Signup establishes ownership, not a configured/published booking business. Email verification needs working SMTP/Mailpit. Existing Owners may create independent businesses. |
 | Setup | `/setup/:businessId`, shared progress/navigation, explicit Save, refresh/resume, revision/UUID receipts, metadata audits, Owner-only authorization. [Workflow](../backend/lib/scheduler_api/business_onboarding.ex). | `completed` is terminal **draft review**, always `published=false`. No apply or publish endpoint. Field guidance supplements coarse server errors. Beginning Setup and provisioning remain separate operations. |
-| Locations | Stable proposed location keys, first-shop ID reference, timezone, plain-text address, in-shop/mobile/both, inherited defaults and mobile planning. | Operational [Shop](../backend/lib/scheduler_api/organizations/shop.ex) has no address, hours or mobile configuration. Draft service areas are text, not geographic coverage. |
+| Locations | Stable proposed location keys, first-shop ID reference, timezone, manual structured shop and private base addresses with legacy text retained, in-shop/mobile/both, inherited defaults and mobile planning. | Operational [Shop](../backend/lib/scheduler_api/organizations/shop.ex) has no address, hours or mobile configuration. Draft service areas are text, not geographic coverage. |
 | Services and vehicles | Business-owned `services` and `vehicle_sizes`; shop-owned `service_prices` with exact cents and **per-vehicle** positive duration. Tenant composite FKs/unique indexes. [Catalog](../backend/lib/scheduler_api/catalog.ex). | Several mutation helpers implicitly use the default tenant; they are not a secure general catalog administration/application API. No add-on relationships, publication/version or offering-status model. |
 | Service drafts | Custom categories, names/descriptions, positive USD prices, one shared duration with shop overrides, delivery modes and stable references. [Validator](../backend/lib/scheduler_api/business_onboarding/catalog_validation.ex). | Draft cannot set duration per vehicle category. Bounds are 100 services, 20 categories, 20 locations and 64 KB requests—not unlimited. Cards disclose overrides separately. Incomplete service rows cannot be persisted as valid drafts; an empty service list may be deferred but cannot pass Services. |
 | Booking | Default Magnum shop catalog → availability → appointment; price/duration snapshots, locks, exclusion constraints, 30-minute buffer. [Availability](../backend/lib/scheduler_api/appointments/availability.ex). | Public controllers have no tenant-specific booking resolver. Availability still uses Denver, 09:00–18:00, Sunday closure, 30-minute slots, 90-day horizon. A shop timezone alone does not change those policies. |
@@ -49,6 +49,118 @@ The independent database check covers one shop, one membership and Owner grant,
 exact proposed values, revision events and absence of operational rows. The same
 Owner is denied another fixture tenant's Setup URL and protected draft endpoint.
 This closes the draft journey only. DATA-1 and SaaS-8 still require design review.
+
+## UX-E.1 readiness findings
+
+Signup and Setup now open the full server timezone list even with a prefilled
+selection. Setup checks effective locations before assigning a person, preserves
+stable keys through renames and protects dependent prices on category removal.
+See [Setup behavior and evidence](../frontend/SETUP_WORKSPACE.md#ux-e1-refinements).
+The registration test checks a New York operational shop against a Phoenix
+proposal for that same ID and a separate Los Angeles proposal. These are three
+different timezone settings and only one live shop.
+
+### DATA-1 decisions to review
+
+[DATA-1A](structured-addresses.md) implemented manual US, Canadian and Mexican
+entry for Owner location proposals and separately authorized HR contacts. Shop
+destinations and private dispatch bases are distinct. Existing text stays unparsed.
+The dispatch key and free-text areas still have no routing or distance semantics.
+
+- Before publication, require an explicitly reviewed shop destination. Never
+  publish a dispatch base or infer consent from a service mode.
+  Decide supported booking countries, access to
+  unit/gate notes, and separate retention periods for search, saved addresses,
+  receipts and booking history. Exclude employee home addresses entirely.
+- Snapshot the approved service destination under the appointment's tenant at
+  booking. A later edit or archive cannot rewrite it. For in-shop appointments
+  decide whether historical directions are required. A customer address book
+  need not block a first in-shop launch.
+- Keep suggestion lookup optional behind the adapter above. On timeout, no
+  match, rate limit or rejected suggestion, retain typed fields, allow correction
+  and use the same server validation. Never assume confirmation grants storage
+  rights to returned data. [Google Places policies](https://developers.google.com/maps/documentation/places/web-service/policies)
+  restrict caching and require attribution, with a place-ID storage exception.
+  [Mapbox Search Box](https://docs.mapbox.com/api/search/search-box/) returns
+  temporary-use results. [Mapbox Geocoding](https://docs.mapbox.com/api/search/geocoding/)
+  has a separate permanent-storage option subject to account eligibility.
+  Before selecting a provider, test launch-country coverage, attribution, cost
+  and retention rights for every stored field, including coordinates.
+
+### Scheduling dependencies found in code
+
+- [Availability](../backend/lib/scheduler_api/appointments/availability.ex)
+  scopes rows by shop but constructs Denver dates and 09:00–18:00 boundaries,
+  generates offsets 0 through 510 by 30, and reconstructs wall labels from 09:00.
+  Sunday is closed. Day 90 is inclusive. Start must be in the future and the
+  service plus buffer must fit by closing. Changing only the database timezone
+  would leave these calculations inconsistent.
+- [BookingPage](../frontend/src/pages/BookingPage.tsx) computes today, submission
+  instants and confirmation in Denver. The [legacy appointment list](../backend/lib/scheduler_api_web/controllers/appointment_json.ex)
+  reports Denver metadata. Calendar and dashboard already test shop-local days.
+  Offboarding calls the availability converter, while authorization, the
+  employment directory and compensation use Denver calendar dates separately.
+  Decide the business employment calendar independently before moving shared
+  date helpers. Do not silently change eligibility at midnight.
+- Keep the 30-minute buffer fixed for launch. It appears in availability SQL,
+  crew candidates, assignments and the [database exclusion](../backend/priv/repo/migrations/20261027025608_scope_appointment_overlap_to_shop.exs).
+  Changing only one layer would disagree with shift coverage or stored history.
+- Proposed Phoenix policy inputs are the resolved shop, effective weekly hours,
+  closure exceptions, timezone, horizon, step, buffer, duration and trusted clock.
+  Return UTC slot instants plus shop zone and unambiguous local labels. Skip
+  nonexistent local times and distinguish repeated ones by offset. Recompute
+  under the existing shop lock in [appointment creation](../backend/lib/scheduler_api/appointments.ex).
+  Extend [availability tests](../backend/test/scheduler_api/availability_test.exs)
+  for Phoenix versus Denver DST, New York midnight, both fall-back instants,
+  opening/closing inclusion and day 90/91. Compare search, booking, crew
+  coverage and calendar display against the same fixtures.
+
+### Suggested launch order for review
+
+1. **Decide the minimum.** One active shop with an approved public address,
+   shop timezone and hours, contact/branding, and at least one explicitly
+   selected, bookable in-shop offering with positive price and duration that
+   fits an open window. A completed draft can contain only planned or mobile
+   services, so successful review alone cannot qualify. Allow a solo operator.
+   Decide whether unsupported parts block publication or require explicit
+   exclusion at review. No implicit activation of planned offerings.
+2. **Build manual shop capture and shared scheduling policy** before accepting
+   public bookings. Defer provider autocomplete, saved customer addresses, mobile
+   travel, invitations, add-ons and per-vehicle duration editing unless approved
+   as launch requirements.
+3. **Validate and apply a specific reviewed version.** The current schema has
+   one draft per business, unique revision events and actor-scoped edit receipts.
+   Keep an immutable reviewed snapshot and separate publication history, including
+   superseded versions, applied key mappings and an active version pointer. A
+   later edit needs a new review. Decide retention of private proposal fields.
+   In one business-first transaction lock members, recheck session and Owner,
+   compare completed revision and shop ownership, lock shop schedules in stable
+   order before catalog rows, and validate against current constraints. Record
+   audit, receipt and resulting IDs with the application. Serialize by business
+   and reviewed version even across different request IDs. Same authorized
+   request returns the recorded result, changed payload conflicts, and an
+   audit or pricing error rolls back everything.
+4. **Map tenant data explicitly.** Service and vehicle creation still choose
+   the default business. Add scoped writes and deterministic positive vehicle
+   ordering. Reuse the shop-scoped price changeset, composite foreign keys and
+   unique shop/service/size index. For each offered category choose shop-specific
+   cents or shared cents and the shop duration or shared service duration.
+   Copy that duration to each vehicle row. Never change amounts or durations
+   on historical appointments. Decide how to snapshot service/vehicle labels
+   before renames because current list projections join live names.
+5. **Expose only published versions.** The three public controllers call
+   default wrappers resolving `magnum-detailing/default`. Replace those calls
+   on future tenant routes with one fail-closed published business/shop resolver.
+   Pass its shop to `Catalog.list_services_with_prices/1`, `Availability.get_for_shop/4`
+   and `Appointments.create_appointment/2`. Enforce the active offering and version
+   on all three, including under lock at submission. Unknown, archived or
+   unpublished URLs must never fall through to the legacy route.
+6. **Prove isolation through the entire lifecycle.** Extend the isolated
+   [registration oracle](../backend/scripts/qa_e2e.exs) with reusable tenant
+   sentinels, same shop slug in two tenants, distinct zones and an unpublished
+   control. Keep today's no-live-rows check before publishing. Future assertions
+   cover duplicate/racing publication, audit rollback, stale slots after an
+   update and booking-to-crew history. Only the draft portion works today.
 
 ## Cohesive desktop and mobile experiences
 

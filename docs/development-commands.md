@@ -74,18 +74,31 @@ migrate_magnum_safely
 ```
 
 Requires an interactive terminal and exactly `MIGRATE scheduler_api_dev`; piped
-input and `--yes` are rejected. The command delegates unchanged to:
+input and `--yes` are rejected. The command delegates to:
 
 ```sh
 python3 scripts/dev-backend.py --migrate --confirm-database scheduler_api_dev
 ```
 
-Port 4000 must be free; no existing process is stopped automatically. The original
-target/environment, verified private backup, migration and preservation checks
-remain authoritative. **After success the underlying launcher starts Phoenix in
-the foreground.** Use Ctrl-C to stop that foreground server; it is not a claimed
-background group, and Vite is not started by the migration wrapper. `--help` is safe
-and never migrates. Installing/testing these commands does not perform a migration.
+The launcher verifies the local database and checks whether migrations are
+pending before pausing any service. If port 4000 belongs to a verified
+launcher-owned Phoenix, it stops that process group gracefully and holds the
+lifecycle lock through the migration and any restart. It restores that backend
+in the background only after the backup, migration and data-preservation checks
+pass and the local Keycloak realm answers discovery. With Phoenix already
+stopped, migration only updates the schema. Migration does not require a
+Keycloak client secret and never starts Docker, Keycloak or Vite.
+
+For an unmanaged listener, the command reports its PID when visible. Use
+`lsof -nP -iTCP:4000 -sTCP:LISTEN` to identify it, then stop it from its original
+terminal or service manager if you own it. The launcher leaves it untouched.
+After a backup, migration or preservation failure, review the error and schema
+before restarting Phoenix. If migration was verified but Keycloak was down or
+Phoenix failed to restart, use `start_all_the_things` when ready. A successful
+migration does not need to be repeated to restart the app.
+
+`--help` is safe and never migrates. Installing or testing these commands does
+not perform a migration.
 
 ## Installation, review and verification
 

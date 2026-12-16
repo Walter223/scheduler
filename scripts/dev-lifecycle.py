@@ -175,6 +175,74 @@ def existing_service(kind, record):
     return True
 
 
+def migration_listener_error(pids):
+    identities = ', '.join(map(str, pids))
+    return (
+        f'Port 4000 is occupied (listener PID(s): {identities}). '
+        'Inspect with lsof -nP -iTCP:4000 -sTCP:LISTEN. '
+        'Stop the service from its original terminal or service manager only if you own it, then retry.'
+    )
+
+
+def require_migration_port_free():
+    pids = listeners(PORTS['backend'])
+    require(not pids, migration_listener_error(pids))
+    # An unprivileged lsof may not see a listener owned by another OS account.
+    for host in ('127.0.0.1', '::1'):
+        try:
+            with socket.create_connection((host, PORTS['backend']), timeout=1):
+                raise ValueError(migration_listener_error(['unavailable to this account']))
+        except OSError:
+            pass
+
+
+def keycloak_ready():
+    issuer = 'http://auth.magnum.test:8080/realms/magnum'
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(issuer + '/.well-known/openid-configuration', timeout=3) as response:
+            document = json.loads(response.read(65_537))
+        return isinstance(document, dict) and document.get('issuer') == issuer
+    except (OSError, ValueError):
+        return False
+
+
+@contextlib.contextmanager
+def paused_backend_for_migration():
+    with locked():
+        pids = listeners(PORTS['backend'])
+        try:
+            record = load_record('backend')
+        except ValueError as error:
+            if pids:
+                raise ValueError(f'{migration_listener_error(pids)} Ownership check failed: {error}') from None
+            raise
+
+        if pids:
+            current = ps(pids[0])
+            require(record and len(pids) == 1 and current and
+                    current['uid'] == record['uid'] and current['pgid'] == record['pgid'] and
+                    expected_listener('backend', pids[0]), migration_listener_error(pids))
+        elif record:
+            raise ValueError('Backend supervisor is alive without a verified listener. Inspect the private log or stop it with stop_all_the_things before retrying.')
+
+        if record:
+            stop_record('backend', record)
+
+        require_migration_port_free()
+        yield
+
+        if record and not keycloak_ready():
+            print('Migration verified. Phoenix remains stopped because local Keycloak discovery is unavailable. Use start_all_the_things when ready.')
+        elif record:
+            try:
+                require_migration_port_free()
+                start_service('backend')
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                detail = str(error) if isinstance(error, ValueError) else 'Inspect the private backend log.'
+                raise ValueError(f'Migration verified, but Phoenix could not be restored. {detail} Do not rerun the migration to restart Phoenix.') from None
+
+
 def docker_ready(timeout=120):
     def available():
         return subprocess.run(['docker', 'info'], stdout=subprocess.DEVNULL,

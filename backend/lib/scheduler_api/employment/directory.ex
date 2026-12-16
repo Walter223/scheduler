@@ -62,7 +62,13 @@ defmodule SchedulerApi.Employment.Directory do
           kind in [:profile, :period] ->
             with :ok <- params_allowed(params, []),
                  value when not is_nil(value) <- Repo.one(project(query, kind)) do
-              {:ok, %{employee: value}}
+              # Keep the legacy response shape for periods without a structured address.
+              employee =
+                if value.home_address_details,
+                  do: value,
+                  else: Map.delete(value, :home_address_details)
+
+              {:ok, %{employee: employee}}
             else
               nil -> {:error, :forbidden}
               error -> error
@@ -197,7 +203,13 @@ defmodule SchedulerApi.Employment.Directory do
   end
 
   defp project(query, kind, shop \\ nil) do
-    fields = if kind == :history, do: @timeline, else: @fields
+    fields =
+      case kind do
+        :history -> @timeline
+        kind when kind in [:profile, :period] -> [:home_address_details | @fields]
+        _ -> @fields
+      end
+
     query = from e in query, select: map(e, ^fields), select_merge: %{period_id: e.id}
 
     if kind == :history,
