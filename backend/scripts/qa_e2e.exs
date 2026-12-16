@@ -143,6 +143,40 @@ defmodule SchedulerApi.QAE2E do
     )
   end
 
+  def enable_mobile_requests(f) do
+    guard!(f)
+    data = path() |> File.read!() |> Jason.decode!()
+    shop = Organizations.default_shop!()
+    assert!(is_nil(shop.mobile_request_policy), "existing public mobile policy")
+    assert!(data["shop_id"] == shop.id, "unexpected shop")
+    Repo.update!(Ecto.Changeset.change(shop,
+      mobile_request_policy: %{"prices" => [data["price_id"]], "US" => ["02108"]}))
+  end
+
+  def prepare_mobile_job(f) do
+    guard!(f)
+    [owner, detailer] = Enum.map(["owner", "active"], &user!(f, &1))
+    business = Repo.get_by!(Business, slug: f["run_id"] <> "-a")
+    shop = Repo.get_by!(SchedulerApi.Organizations.Shop, business_id: business.id, slug: "shop-1")
+    price = Repo.one!(from p in ServicePrice, where: p.shop_id == ^shop.id, limit: 1)
+    date = booking_fixture_date(DateTime.utc_now() |> SchedulerApi.Appointments.Availability.local_datetime() |> NaiveDateTime.to_date())
+    attrs = SchedulerApi.AppointmentsFixtures.booking_attrs(price, date)
+    address = %{"country_code" => "US", "address_line1" => "42 Fictional Way", "city" => "Boston", "region" => "MA", "postal_code" => "02108"}
+    {:ok, booking} = SchedulerApi.Appointments.create_mobile_appointment(shop, attrs, address, "Use the side gate.")
+    booking = Repo.update!(Ecto.Changeset.change(booking, status: :confirmed))
+    member = Repo.insert!(%BusinessMembership{user_id: detailer.id, business_id: business.id})
+    Repo.insert!(%RoleAssignment{membership_id: member.id, business_id: business.id, shop_id: shop.id, role: :employee})
+    employment = SchedulerApi.EmploymentFixtures.employment_fixture(%{}, business: business, user: detailer)
+    {:ok, assignment} = SchedulerApi.Employment.assign_shop(employment, shop, %{starts_on: ~D[2026-01-01]})
+    {:ok, session, credential} = SchedulerApi.Accounts.create_session(owner)
+    {:ok, _} = SchedulerApi.Employment.WorkSchedules.create_shift(credential, assignment, %{
+      starts_at: booking.starts_at, ends_at: DateTime.add(booking.starts_at, 28800)
+    })
+    {:ok, _} = SchedulerApi.Appointments.JobAssignments.add_member(credential, booking, assignment)
+    {:ok, _} = SchedulerApi.Accounts.revoke_session(session, :logout)
+    File.write!(path() <> ".work", Jason.encode!(%{business_id: business.id, appointment_id: booking.id}))
+  end
+
   def cleanup_booking(f) do
     guard!(f)
     service = Repo.get_by(Service, description: marker(f))
@@ -182,6 +216,10 @@ defmodule SchedulerApi.QAE2E do
       )
 
       Repo.transaction(fn ->
+        Repo.delete_all(from r in SchedulerApi.Appointments.MobileRequests, where: r.service_price_id == ^price.id)
+        if shop.mobile_request_policy == %{"prices" => [price.id], "US" => ["02108"]} do
+          Repo.update!(Ecto.Changeset.change(shop, mobile_request_policy: nil))
+        end
         Repo.delete_all(from a in Appointment, where: a.service_price_id == ^price.id)
         Repo.delete!(price)
         Repo.delete!(service)

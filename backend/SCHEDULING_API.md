@@ -118,3 +118,23 @@ before using it. The write uses the existing catalog, slot and overlap checks.
 The snapshot belongs to the appointment and has no saved-address reference.
 Guest booking remains in-shop and rejects mobile destination fields. This
 operation does not supply public mobile availability or travel-aware scheduling.
+
+### Guest mobile service requests
+
+The public checkout continues to resolve Magnum's existing default public shop.
+A trusted operator can enable mobile requests for that shop by setting its
+`mobile_request_policy` to `{"prices":[123],"US":["02108"]}` with eligible service
+price IDs and explicit five-digit ZIP codes. Existing shops default to a null
+policy. No configuration endpoint is exposed. ZIP+4 is checked against its
+five-digit base. This is an initial US-only coverage policy.
+
+`GET /api/mobile-service-offers` returns eligible price IDs.
+`POST /api/mobile-service-requests` saves contact, vehicle and a structured
+destination with optional arrival instructions. The receipt only acknowledges
+submission. The request neither creates an appointment nor reserves a slot.
+The shop contacts the guest to confirm service and arrange timing.
+
+Owners and Shop Managers can review requests in the calendar workspace.
+`GET /api/admin/businesses/:business_id/mobile-service-requests` bounds results
+to 50 rows per page, accepts a `before` cursor, and applies the current persisted
+appointment management grant and shop scope before projection.

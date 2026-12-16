@@ -20,9 +20,19 @@ defmodule SchedulerApiWeb.Router do
 
     get "/me", AuthController, :me, log: false
 
+    get "/mobile-service-offers", MobileRequestController, :offers, log: false
     get "/services", ServiceController, :index
     get "/availability", AvailabilityController, :index
     post "/appointments", AppointmentController, :create
+  end
+
+  pipeline :guest_request do
+    plug SchedulerApiWeb.AdminJSONBody
+  end
+
+  scope "/api", SchedulerApiWeb do
+    pipe_through [:api, :guest_request]
+    post "/mobile-service-requests", MobileRequestController, :create, log: false
   end
 
   pipeline :admin_api do
@@ -32,6 +42,9 @@ defmodule SchedulerApiWeb.Router do
 
   scope "/api/admin", SchedulerApiWeb do
     pipe_through :admin_api
+
+    get "/businesses/:business_id/mobile-service-requests", MobileRequestController, :index,
+      log: false
 
     get "/businesses/:business_id/calendar", CalendarController, :index, log: false
     get "/businesses/:business_id/dashboard", DashboardController, :show, log: false

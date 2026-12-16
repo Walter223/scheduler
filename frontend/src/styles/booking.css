@@ -226,3 +226,14 @@
     margin-top: 1rem;
   }
 }
+
+.booking-page .mobile-service-choice { border: 1px solid currentColor; padding: 12px; margin-block: 16px; }
+.booking-page .mobile-service-choice label { display: inline-flex; align-items: center; gap: 6px; margin-inline-end: 16px; }
+.booking-page .address-fields { container-type: inline-size; min-inline-size: 0; margin-block: 16px; }
+.booking-page .address-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.booking-page .address-grid label, .booking-page .address-grid small { display: block; }
+.booking-page .address-grid :is(input, select) { width: 100%; min-width: 0; }
+.booking-page .address-grid [role=alert] { color: #ff9cae; }
+@container (max-width: 440px) {
+  .booking-page .address-grid { grid-template-columns: 1fr; }
+}

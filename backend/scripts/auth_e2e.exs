@@ -400,6 +400,12 @@ case command do
     SchedulerApi.QAE2E.verify_onboarding(fixture, System.fetch_env!("BFF_E2E_FIXTURE") <> ".qa-onboarding")
     IO.puts("QA_ONBOARDING_PERSISTENCE_OK")
 
+  "book2_enable_mobile" ->
+    SchedulerApi.QAE2E.enable_mobile_requests(fixture)
+
+  "book2_prepare_mobile_job" ->
+    SchedulerApi.QAE2E.prepare_mobile_job(fixture)
+
   "verify" ->
     subjects = Enum.map(fixture["users"], & &1["subject"])
     users = Repo.all(from u in User, where: u.keycloak_subject in ^subjects)

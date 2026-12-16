@@ -8,6 +8,7 @@ defmodule SchedulerApi.Organizations.Shop do
     field :slug, :string
     field :timezone, :string
     field :status, Ecto.Enum, values: [:active, :archived], default: :active
+    field :mobile_request_policy, :map
     timestamps(type: :utc_datetime)
   end
 

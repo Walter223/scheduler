@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import MobileRequestInbox from './MobileRequestInbox'
 import AppointmentCrew from './AppointmentCrew'
 import AppointmentDestination from './AppointmentDestination'
 type Appointment = { id: number; shop_id: number; shop_name: string; timezone: string; starts_at: string; ends_at: string; duration_minutes: number; service_name: string; vehicle_make: string; vehicle_model: string; vehicle_size: string; status: string; crew_size: number; lead_detailer: string | null }
@@ -67,6 +68,7 @@ export default function AppointmentCalendar({ businessId, shopId, timezone }: { 
     </button>
   </li>)
   return <section aria-label="Appointment calendar" className="appointment-calendar">
+    <MobileRequestInbox key={businessId} businessId={businessId} />
     <div className="calendar-toolbar">
       <div className="calendar-filters">
         <label>Calendar view<select value={view} onChange={e => { reset(); setView(e.target.value); setRevision(v => v + 1) }}><option value="list">List</option><option value="day">Day</option><option value="week">Week</option></select></label>
