@@ -4,11 +4,11 @@ import WeeklyRoster from '../src/components/WeeklyRoster'
 
 const person = {
   assignment_id: 10, employee_id: 1, period_id: 1, first_name: 'Demo', last_name: 'Detailer',
-  starts_on: '2026-12-01', ends_on: null,
+  starts_on: '2026-12-01', ends_on: null as string | null,
 }
 const monday = '2026-12-21'
 
-function setup() {
+function setup({ detailer = person, shifts = [] as object[] } = {}) {
   const writes: { body: { days: { date: string; expected: number[]; starts_at: string | null; ends_at: string | null }[] }; finish: (response: Response) => void }[] = []
   vi.stubGlobal('fetch', vi.fn((path: string, options?: RequestInit) => {
     if (path === '/api/me') return Promise.resolve(Response.json({ authenticated: true, csrf_token: 'fixture' }))
@@ -16,7 +16,7 @@ function setup() {
       return new Promise<Response>(finish => writes.push({ body: JSON.parse(String(options?.body)), finish }))
     }
     return Promise.resolve(Response.json({ data: path.includes('/shift-detailers')
-      ? { detailers: [person], next_cursor: null } : { shifts: [], next_cursor: null } }))
+      ? { detailers: [detailer], next_cursor: null } : { shifts, next_cursor: null } }))
   }))
   const onDate = vi.fn()
   render(<WeeklyRoster businessId={1} shop={{ id: 2, name: 'Test shop', timezone: 'America/Denver' }} selectedDate={monday} onDate={onDate} />)
@@ -30,7 +30,11 @@ function answer(write: ReturnType<typeof setup>['writes'][number], id: number) {
   }] : [] }] } }))
 }
 
-afterEach(cleanup)
+const cleanupDialog: (() => void)[] = []
+afterEach(() => {
+  cleanup()
+  cleanupDialog.splice(0).forEach(restore => restore())
+})
 
 test('queues a newer time edit while saving and uses the exact committed IDs on the next write', async () => {
   const { writes, onDate } = setup()
@@ -67,4 +71,44 @@ test('a failed response preserves pending Off and retries the identical request'
   expect(writes[1].body).toEqual(writes[0].body)
   await act(async () => answer(writes[1], 0))
   await screen.findByText('Saved', { exact: true })
+})
+
+test('copy hours only fills selected eligible empty days in one autosave batch', async () => {
+  const prototype = HTMLDialogElement.prototype
+  for (const [method, implementation] of Object.entries({
+    showModal(this: HTMLDialogElement) { this.open = true },
+    close(this: HTMLDialogElement) {
+      this.open = false
+      this.dispatchEvent(new Event('close'))
+    },
+  })) {
+    Object.defineProperty(prototype, method, { configurable: true, value: implementation })
+    cleanupDialog.push(() => Reflect.deleteProperty(prototype, method))
+  }
+  const shift = { id: 8, assignment_id: 10, status: 'active', ends_at: '2026-12-21T19:00:00Z', starts_at: '2026-12-21T16:00:00Z' }
+  const { writes } = setup({
+    detailer: { ...person, ends_on: '2026-12-26' },
+    shifts: [shift, { ...shift, id: 9, starts_at: '2026-12-22T16:00:00Z', ends_at: '2026-12-22T19:00:00Z' }],
+  })
+  const day = (name: RegExp) => within(screen.getByRole('group', { name }))
+  await screen.findByRole('group', { name: /^Mon,/ })
+  fireEvent.click(day(/^Wed,/).getByRole('button', { name: 'Off' }))
+  await waitFor(() => expect(writes).toHaveLength(1), { timeout: 1800 })
+  await act(async () => answer(writes[0], 0))
+  fireEvent.click(day(/^Thu,/).getByRole('button', { name: 'Set hours' }))
+  fireEvent.change(day(/^Thu,/).getByLabelText(/start$/), { target: { value: '11:00' } })
+  fireEvent.click(day(/^Mon,/).getByRole('button', { name: 'Copy hours' }))
+  const dialog = within(await screen.findByRole('dialog', { name: 'Copy hours' }))
+  for (const label of [/Mon.*Source day/, /Tue.*Already has a shift/, /Wed.*Marked Off/, /Thu.*Unsaved edits/, /Sun.*No effective assignment/]) {
+    expect((dialog.getByRole('checkbox', { name: label }) as HTMLInputElement).disabled).toBe(true)
+  }
+  fireEvent.click(dialog.getByRole('checkbox', { name: /^Fri,/ }))
+  fireEvent.click(dialog.getByRole('checkbox', { name: /^Sat,/ }))
+  expect(writes).toHaveLength(1)
+  fireEvent.click(dialog.getByRole('button', { name: 'Apply hours' }))
+  await waitFor(() => expect(writes).toHaveLength(2), { timeout: 1800 })
+  expect(writes[1].body.days).toEqual(['25', '26'].map(date => ({
+    date: `2026-12-${date}`, expected: [], starts_at: `2026-12-${date}T09:00:00-07:00`, ends_at: `2026-12-${date}T12:00:00-07:00`,
+  })))
+  expect((day(/^Thu,/).getByLabelText(/start$/) as HTMLInputElement).value).toBe('11:00')
 })
