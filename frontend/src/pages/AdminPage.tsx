@@ -131,6 +131,7 @@ export default function AdminPage({ setupBusinessId, initialBusinessId = 0 }: { 
           <aside id="admin-navigation" className={open ? 'admin-sidebar is-open' : 'admin-sidebar'}>
             <label htmlFor="admin-business">Business</label>
             <select id="admin-business" title={business?.name} value={businessId} onChange={e => {
+              if (!window.dispatchEvent(new Event('magnum:leave-week', { cancelable: true }))) return
               const selected = businesses.find(b => b.id === Number(e.target.value))
               if (selected) {
                 const url = new URL(window.location.href)
@@ -139,11 +140,11 @@ export default function AdminPage({ setupBusinessId, initialBusinessId = 0 }: { 
               }
               setBusinessId(selected?.id ?? 0); setShopId(selected?.shops[0]?.id ?? 0); setScheduleDate(''); setArea('dashboard'); setOpen(false)
             }}><option value={0} disabled>Select a business</option>{businesses.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
-            {business && business.shops.length > 0 && <><label htmlFor="admin-shop">Shop</label><select id="admin-shop" title={shop?.name ?? 'All Shops'} value={shopId} onChange={e => { const id = Number(e.target.value); setShopId(id); setScheduleDate(''); if (area !== 'schedules') setArea('dashboard') }}>
+            {business && business.shops.length > 0 && <><label htmlFor="admin-shop">Shop</label><select id="admin-shop" title={shop?.name ?? 'All Shops'} value={shopId} onChange={e => { if (!window.dispatchEvent(new Event('magnum:leave-week', { cancelable: true }))) return; const id = Number(e.target.value); setShopId(id); setScheduleDate(''); if (area !== 'schedules') setArea('dashboard') }}>
               {business.all_shops.length > 0 && <option value={0}>All Shops</option>}
               {business.shops.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select></>}
-            <nav aria-label="Admin areas">{areas.filter(([key]) => (available.includes(key) || (key === 'employees' && available.includes('roster')))).map(([key, name]) => <button key={key} aria-current={area === key ? 'page' : undefined} onClick={() => { setArea(key); setOpen(false) }} aria-description={['compensation', 'access', 'settings'].includes(key) ? 'Planned section' : undefined}><span>{name}</span>{['compensation', 'access', 'settings'].includes(key) && <span className="admin-planned" aria-hidden="true">Planned</span>}</button>)}</nav>
+            <nav aria-label="Admin areas">{areas.filter(([key]) => (available.includes(key) || (key === 'employees' && available.includes('roster')))).map(([key, name]) => <button key={key} aria-current={area === key ? 'page' : undefined} onClick={() => { if (key !== area && !window.dispatchEvent(new Event('magnum:leave-week', { cancelable: true }))) return; setArea(key); setOpen(false) }} aria-description={['compensation', 'access', 'settings'].includes(key) ? 'Planned section' : undefined}><span>{name}</span>{['compensation', 'access', 'settings'].includes(key) && <span className="admin-planned" aria-hidden="true">Planned</span>}</button>)}</nav>
           </aside>
           <section id="admin-workspace" tabIndex={-1} className="admin-content" aria-label="Workspace">
             {state && <p role="status">{state}</p>}
@@ -152,7 +153,7 @@ export default function AdminPage({ setupBusinessId, initialBusinessId = 0 }: { 
             {business && <>{business.capabilities.includes('setup') && <p><a className="admin-button" href={`/setup/${business.id}`}>Resume Setup</a></p>}<p>Business: <strong>{business.name}</strong>{shop && <> · Shop: <strong>{shop.name}</strong></>}</p><h2>{areas.find(([key]) => key === area)?.[1]}</h2>{area === 'dashboard' ? (available.includes('appointments') && available.includes('schedules') ? <OperationalDashboard key={workspaceKey} businessId={business.id} shopId={shopId} /> : <p>Your workspace has no operational scheduling access. Choose a permitted management area.</p>) : area === 'appointments' ? <AppointmentCalendar key={workspaceKey} businessId={business.id} shopId={shopId} timezone={shop?.timezone ?? business.shops[0]?.timezone ?? 'America/Denver'} initialDate={scheduleDate} onOpenSchedules={openSchedules} /> : area === 'schedules' && available.includes('schedules') ? (
                 shop?.timezone && shop.capabilities.includes('schedules') ?
                   <><StaffSchedules key={workspaceKey} businessId={business.id} shop={{ ...shop, timezone: shop.timezone }} selectedDate={scheduleDate} onDate={setScheduleDate} />
-                    {available.includes('appointments') && <button className="secondary-button" onClick={() => setArea('appointments')}>Return to calendar</button>}</>
+                    {available.includes('appointments') && <button className="secondary-button" onClick={() => { if (window.dispatchEvent(new Event('magnum:leave-week', { cancelable: true }))) setArea('appointments') }}>Return to calendar</button>}</>
                   : <p>Select a specific shop to manage its shifts.</p>
               ) : area === 'employees' ? <EmployeeDirectory key={workspaceKey} businessId={business.id} shopId={shopId} hr={business.capabilities.includes('employees')} canManage={business.capabilities.includes('hr_manage')} shops={business.hr_shops ?? []} /> : <p>This area is planned. Management screens are not available yet.</p>}</>}
           </section>

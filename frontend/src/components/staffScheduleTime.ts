@@ -44,3 +44,28 @@ export function shopInstant(date: string, time: string, zone: string) {
   const matches = [...offsets].map(offset => guess - offset).filter(instant => wall(instant) === text)
   return matches.length === 1 ? new Date(matches[0]).toISOString() : null
 }
+
+export function addShopDays(date: string, days: number) {
+  return new Date(Date.parse(date + 'T00:00:00Z') + days * 86400000).toISOString().slice(0, 10)
+}
+
+export function weekStart(date: string) {
+  const weekday = new Date(date + 'T00:00:00Z').getUTCDay()
+  return addShopDays(date, -((weekday + 6) % 7))
+}
+
+export function shopClock(instant: string, zone: string) {
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).format(new Date(instant))
+}
+
+export function shopOffsetInstant(date: string, time: string, zone: string) {
+  const instant = shopInstant(date, time, zone)
+  if (!instant) return null
+  const offset = (Date.parse(`${date}T${time}:00Z`) - Date.parse(instant)) / 60000
+  if (!Number.isInteger(offset)) return null
+  const hours = String(Math.floor(Math.abs(offset) / 60)).padStart(2, '0')
+  const minutes = String(Math.abs(offset) % 60).padStart(2, '0')
+  return `${date}T${time}:00${offset < 0 ? '-' : '+'}${hours}:${minutes}`
+}

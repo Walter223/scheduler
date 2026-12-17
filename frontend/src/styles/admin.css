@@ -317,3 +317,17 @@
 
 .admin-shell .appointment-destination { margin-block: 16px; overflow-wrap: anywhere; }
 .admin-shell .appointment-destination p { white-space: pre-wrap; }
+
+.admin-shell .weekly-roster { display: grid; justify-items: start; gap: 12px; }
+.admin-shell .weekly-roster > label { display: grid; gap: 5px; max-width: 100%; }
+.admin-shell .weekly-roster .roster-days {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 12px;
+  width: 100%;
+  padding: 0;
+  list-style: none;
+}
+.admin-shell .roster-days li, .admin-shell .roster-days fieldset { min-width: 0; }
+.admin-shell .roster-days fieldset { height: 100%; border: 1px solid var(--admin-border); border-radius: var(--admin-radius); }
+.admin-shell .roster-days .shift-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 6rem), 1fr)); }

@@ -16,6 +16,7 @@ CSRF, exact Origin/controlled Referer checks and bounded private JSON parser.
 | GET `B/me/shifts` | Only linked actor's eligible period/assignment shifts |
 | GET `B/me/work` | Only linked Detailer's eligible current-period jobs |
 | POST `S/shifts` | employee_id, period_id, assignment_id, starts_at, ends_at |
+| POST `S/shifts/week` | assignment_id, Monday week date, and 1–7 changed days with their observed active shift IDs |
 | POST `S/shifts/:shift_id/cancel` | Empty object |
 | POST `S/shifts/:shift_id/reschedule` | starts_at, ends_at |
 | POST `T` | Add one member: employee_id, period_id, assignment_id |
@@ -65,6 +66,21 @@ time during a daylight-saving transition. Managers can open this view for the
 appointment's shop and date from an empty crew picker, then return to the calendar
 after saving. Crew eligibility still requires one active shift covering the
 appointment and its 30-minute buffer. Adding crew leaves appointment status intact.
+
+The Weekly roster saves one selected Detailer at a time. Each changed day
+contains `date`, `expected` (active shift IDs observed for that day), and
+`starts_at` / `ends_at` (shop-local ISO timestamps with an explicit UTC
+offset, or both null for Off). The server validates the offset against the
+shop timezone and applies the entire edit in one transaction. A stale or
+blocked day returns its date and leaves the week's shifts unchanged. Exact
+retries that already match the saved hours succeed without inserting new
+shifts. An empty Off day creates no row.
+
+Copy previous week only updates the draft. It preserves existing hours and
+edits, and reports split, overnight, assignment and clock-change exceptions.
+Untouched shifts are never rewritten. Off can cancel all shifts on an
+explicitly edited day after review, subject to the existing assigned-job guard.
+Overnight shifts are displayed and left intact by the weekly editor.
 
 Status codes: 201 for shift/member creation, otherwise 200 success; 401 invalid
 session; generic 403 unauthorized/mismatched references; 422 invalid input;

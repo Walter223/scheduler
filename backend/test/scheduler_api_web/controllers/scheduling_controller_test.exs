@@ -242,6 +242,77 @@ defmodule SchedulerApiWeb.SchedulingControllerTest do
     end
   end
 
+  test "weekly changes roll back as a unit and exact retries do not duplicate shifts", c do
+    t = token(c.owner)
+    url = shop(c) <> "/shifts/week"
+
+    %{rows: [[monday, booking_day]]} =
+      Repo.query!(
+        "SELECT date_trunc('week', local_time)::date, local_time::date FROM (SELECT $1::timestamptz AT TIME ZONE 'America/Denver' AS local_time) t",
+        [
+          c.shift.starts_at
+        ]
+      )
+
+    [first, second | _] = Enum.map(0..6, &Date.add(monday, &1)) -- [booking_day]
+
+    row = fn date, expected ->
+      %{rows: [[seconds]]} =
+        Repo.query!(
+          "SELECT extract(epoch from (($1::date + time '12:00') AT TIME ZONE 'America/Denver') - (($1::date + time '12:00') AT TIME ZONE 'UTC'))::integer",
+          [date]
+        )
+
+      day = Date.to_iso8601(date)
+      offset = "-0#{div(seconds, 3600)}:00"
+
+      %{
+        date: day,
+        expected: expected,
+        starts_at: day <> "T09:00:00" <> offset,
+        ends_at: day <> "T12:00:00" <> offset
+      }
+    end
+
+    input = fn rows -> %{assignment_id: c.assignment.id, week: monday, days: rows} end
+    assert json_response(req(nil, :post, url, input.([row.(first, [])])), 401)
+    assert json_response(req(t, :post, url, input.([row.(first, [])]), csrf: false), 403)
+
+    assert %{"error" => "stale_schedule", "date" => failure_date} =
+             json_response(
+               req(t, :post, url, input.([row.(first, []), row.(second, [c.shift.id])])),
+               409
+             )
+
+    assert failure_date == row.(second, []).date
+
+    assert [%{"id" => original_id}] =
+             json_response(req(t, :get, shop(c) <> "/shifts"), 200)["data"]["shifts"]
+
+    assert original_id == c.shift.id
+
+    successful = input.([row.(first, []), row.(second, [])])
+    assert json_response(req(t, :post, url, successful), 200)["data"]["saved"]
+    assert json_response(req(t, :post, url, successful), 200)["data"]["saved"]
+    shifts = json_response(req(t, :get, shop(c) <> "/shifts"), 200)["data"]["shifts"]
+    assert length(shifts) == 3
+    cancelled = Enum.find(shifts, &(&1["starts_at"] == utc(row.(first, []).starts_at)))
+    off_first = %{date: first, expected: [cancelled["id"]], starts_at: nil, ends_at: nil}
+    assert json_response(req(t, :post, url, input.([off_first])), 200)["data"]["saved"]
+    assert json_response(req(t, :post, url, input.([off_first])), 200)["data"]["saved"]
+    assert Repo.get!(SchedulerApi.Employment.WorkShift, cancelled["id"]).status == :cancelled
+
+    assert json_response(req(t, :post, team(c), attrs(c)), 201)
+    off = %{date: booking_day, expected: [c.shift.id], starts_at: nil, ends_at: nil}
+    assert %{"error" => "assigned_jobs"} = json_response(req(t, :post, url, input.([off])), 409)
+    assert Repo.get!(SchedulerApi.Employment.WorkShift, c.shift.id).status == :active
+  end
+
+  defp utc(iso) do
+    {:ok, instant, _} = DateTime.from_iso8601(iso)
+    DateTime.to_iso8601(instant)
+  end
+
   test "shift create reschedule cancel, explicit employee IDs and overlap conflicts", c do
     t = token(c.owner)
 
