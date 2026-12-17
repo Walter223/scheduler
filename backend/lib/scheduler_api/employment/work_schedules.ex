@@ -56,6 +56,67 @@ defmodule SchedulerApi.Employment.WorkSchedules do
 
   def local_to_utc(_, _, _), do: {:error, :invalid_local_time}
 
+  @doc "Minimal Detailer choices for authorized shop schedulers, including future-effective assignments."
+  def list_shift_detailers(
+        %User{} = user,
+        %Shop{id: shop_id, business_id: business_id} = shop,
+        opts
+      ) do
+    limit = Keyword.get(opts, :limit, 50)
+
+    with :ok <- Authorization.authorize(user, :schedule_manage, shop),
+         {:ok, after_id} <- detailer_cursor(Keyword.get(opts, :cursor), shop_id) do
+      scopes = Authorization.authorized_shop_ids_query(user, :schedule_manage)
+
+      rows =
+        Repo.all(
+          from a in ShopAssignment,
+            join: e in EmploymentRecord,
+            on: e.id == a.employment_id and e.business_id == a.business_id,
+            join: scope in subquery(scopes),
+            on: scope.id == a.shop_id,
+            where: a.shop_id == ^shop_id and a.business_id == ^business_id and a.id > ^after_id,
+            where: a.status == :active and e.status == :active and e.classification == :detailer,
+            order_by: a.id,
+            limit: ^(limit + 1),
+            select: %{
+              assignment_id: a.id,
+              employee_id: e.employee_id,
+              period_id: e.id,
+              first_name: e.first_name,
+              last_name: e.last_name,
+              starts_on: fragment("greatest(?, ?)", a.starts_on, e.starts_on),
+              ends_on: fragment("least(?, ?)", a.ends_on, e.ends_on)
+            }
+        )
+
+      detailers = Enum.take(rows, limit)
+
+      next =
+        if length(rows) > limit do
+          Base.url_encode64(Jason.encode!([shop_id, List.last(detailers).assignment_id]),
+            padding: false
+          )
+        end
+
+      {:ok, %{detailers: detailers, has_more: not is_nil(next), next_cursor: next}}
+    end
+  end
+
+  defp detailer_cursor(nil, _), do: {:ok, 0}
+
+  defp detailer_cursor(value, shop_id) when is_binary(value) and byte_size(value) <= 128 do
+    with {:ok, decoded} <- Base.url_decode64(value, padding: false),
+         {:ok, [^shop_id, id]} when is_integer(id) and id in 1..9_223_372_036_854_775_807 <-
+           Jason.decode(decoded) do
+      {:ok, id}
+    else
+      _ -> {:error, :invalid_input}
+    end
+  end
+
+  defp detailer_cursor(_, _), do: {:error, :invalid_input}
+
   @doc "Manager history at an authorized shop, with scope applied before pagination."
   def list_shop_shifts(user, shop, opts \\ [])
 
@@ -63,6 +124,10 @@ defmodule SchedulerApi.Employment.WorkSchedules do
     do: list(user, :schedule_manage, {:shop_id, id}, opts)
 
   def list_shop_shifts(_, _, _), do: {:error, :forbidden}
+
+  @doc "Shop shift history with staff display names for the scheduling workspace."
+  def list_shop_schedule(%User{} = user, %Shop{id: id}, opts) when is_integer(id),
+    do: list(user, :schedule_manage, {:shop_id, id}, opts, nil, true)
 
   @doc "Only the caller's explicitly linked shifts at matching active employment/shop assignments."
   def list_own_shifts(user, business, opts \\ [])
@@ -366,7 +431,10 @@ defmodule SchedulerApi.Employment.WorkSchedules do
 
   defp list(user, action, scope, opts), do: list(user, action, scope, opts, nil)
 
-  defp list(user, action, {field, id}, opts, period_id) do
+  defp list(user, action, scope, opts, period_id),
+    do: list(user, action, scope, opts, period_id, false)
+
+  defp list(user, action, {field, id}, opts, period_id, include_names) do
     scopes =
       from p in subquery(Authorization.work_shift_scopes_query(user, action)),
         where: field(p, ^field) == ^id
@@ -399,7 +467,9 @@ defmodule SchedulerApi.Employment.WorkSchedules do
             )
         end
 
-      rows = query |> project() |> Repo.all()
+      rows =
+        if include_names, do: Repo.all(project_with_names(query)), else: Repo.all(project(query))
+
       shifts = Enum.take(rows, options.limit)
       has_more = length(rows) > options.limit
 
@@ -417,6 +487,13 @@ defmodule SchedulerApi.Employment.WorkSchedules do
       false -> {:error, :forbidden}
       error -> error
     end
+  end
+
+  defp project_with_names(query) do
+    from w in project(query),
+      join: e in EmploymentRecord,
+      on: e.id == w.employment_id and e.business_id == w.business_id,
+      select_merge: %{first_name: e.first_name, last_name: e.last_name}
   end
 
   defp project(query), do: select(query, [w], map(w, ^@fields))

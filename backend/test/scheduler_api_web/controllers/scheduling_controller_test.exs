@@ -102,6 +102,48 @@ defmodule SchedulerApiWeb.SchedulingControllerTest do
     assert json_response(req(t, :get, url <> "?cursor=" <> huge_cursor), 422)
   end
 
+  test "shift Detailer choices use the schedule grant and the selected shop", c do
+    url = shop(c) <> "/shift-detailers"
+    assert json_response(req(nil, :get, url), 401)
+
+    manager = active_user_fixture()
+    grant_fixture(manager, c.shop, :business_manager)
+    assert json_response(req(token(manager), :get, url), 403)
+
+    scheduler = active_user_fixture()
+    grant_fixture(scheduler, c.shop, :shop_manager)
+    t = token(scheduler)
+    other = second_detailer(c)
+    page = json_response(req(t, :get, url <> "?limit=1"), 200)["data"]
+    assert [first] = page["detailers"]
+    assert first["assignment_id"] == c.assignment.id
+
+    assert Enum.sort(Map.keys(first)) ==
+             ~w(assignment_id employee_id ends_on first_name last_name period_id starts_on)
+
+    assert [second] =
+             json_response(req(t, :get, url <> "?cursor=" <> page["next_cursor"]), 200)["data"][
+               "detailers"
+             ]
+
+    assert second["assignment_id"] == other.assignment.id
+    assert [shift | _] = json_response(req(t, :get, shop(c) <> "/shifts"), 200)["data"]["shifts"]
+    assert is_binary(shift["first_name"])
+
+    other_shop = shop_fixture(%{business_id: c.business.id})
+    assert json_response(req(t, :get, base(c) <> "/shops/#{other_shop.id}/shift-detailers"), 403)
+    owner = token(c.owner)
+
+    assert json_response(
+             req(
+               owner,
+               :get,
+               base(c) <> "/shops/#{other_shop.id}/shift-detailers?cursor=" <> page["next_cursor"]
+             ),
+             422
+           )
+  end
+
   test "anonymous expired revoked and stale account sessions deny reads and writes", c do
     for t <- [nil, "bad"] do
       assert json_response(req(t, :get, shop(c) <> "/shifts"), 401)["error"] ==

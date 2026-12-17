@@ -228,6 +228,12 @@
 .admin-shell .calendar-filters label:first-child { width: 90px; }
 .admin-shell .calendar-filters label:nth-child(2) { width: 150px; }
 .admin-shell .calendar-filters label:last-child { width: 140px; }
+.admin-shell .staff-schedules .calendar-filters label { width: auto; }
+.admin-shell .shift-fields { display: flex; flex-wrap: wrap; gap: 12px; margin-block: 12px; }
+.admin-shell .shift-fields > div { flex: 1 1 8rem; min-width: 0; }
+.admin-shell .shift-fields > div:first-child { flex-basis: 14rem; }
+.admin-shell .shift-fields label { display: grid; gap: 5px; }
+.admin-shell .shift-fields input, .admin-shell .shift-fields select { width: 100%; min-width: 0; }
 .admin-shell .calendar-toolbar nav { margin: 0; gap: 6px; }
 .admin-shell .calendar-window-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 8px; }
 .admin-shell .calendar-window-heading h3 { margin: 0; }

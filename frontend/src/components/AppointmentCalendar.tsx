@@ -21,8 +21,8 @@ function dateLabel(value: string) {
   const instant = new Date(`${value}T12:00:00Z`)
   return Number.isFinite(instant.getTime()) ? new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' }).format(instant) : 'Choose a date'
 }
-export default function AppointmentCalendar({ businessId, shopId, timezone }: { businessId: number; shopId: number; timezone: string }) {
-  const [date, setDate] = useState(() => localDate(new Date(), timezone))
+export default function AppointmentCalendar({ businessId, shopId, timezone, initialDate, onOpenSchedules }: { businessId: number; shopId: number; timezone: string; initialDate?: string; onOpenSchedules?: (shopId: number, date: string) => void }) {
+  const [date, setDate] = useState(() => initialDate || localDate(new Date(), timezone))
   const [view, setView] = useState('list')
   const [status, setStatus] = useState('all')
   const [cursor, setCursor] = useState('')
@@ -87,10 +87,10 @@ export default function AppointmentCalendar({ businessId, shopId, timezone }: { 
 
       <nav aria-label="Appointment pagination"><button className="secondary-button" disabled={!cursor} onClick={() => { reset(); setCursor('') }}>First page</button><button className="secondary-button" disabled={!data.meta.has_more || !data.meta.next_cursor} onClick={() => { setData(null); setSelected(null); setCursor(data.meta.next_cursor ?? '') }}>Next page</button></nav>
     </>}
-    {selected && !error && <AppointmentDetail key={selected.id} businessId={businessId} onChanged={crewChanged} onDenied={crewDenied} appointment={data?.appointments.find(a => a.id === selected.id) ?? selected} close={() => { setSelected(null); trigger.current?.focus({ preventScroll: true }) }} />}
+    {selected && !error && <AppointmentDetail key={selected.id} businessId={businessId} onOpenSchedules={onOpenSchedules} onChanged={crewChanged} onDenied={crewDenied} appointment={data?.appointments.find(a => a.id === selected.id) ?? selected} close={() => { setSelected(null); trigger.current?.focus({ preventScroll: true }) }} />}
   </section>
 }
-function AppointmentDetail({ appointment: a, close, businessId, onChanged, onDenied }: { appointment: Appointment; close: () => void; businessId: number; onChanged: () => void; onDenied: (message: string) => void }) {
+function AppointmentDetail({ appointment: a, close, businessId, onOpenSchedules, onChanged, onDenied }: { onOpenSchedules?: (shopId: number, date: string) => void; appointment: Appointment; close: () => void; businessId: number; onChanged: () => void; onDenied: (message: string) => void }) {
   const panel = useRef<HTMLElement | null>(null)
   useEffect(() => { panel.current?.focus() }, [])
   return <section ref={panel} tabIndex={-1} aria-label="Appointment details" className="appointment-detail">
@@ -102,6 +102,6 @@ function AppointmentDetail({ appointment: a, close, businessId, onChanged, onDen
     </div>
     <details className="calendar-timezone-details"><summary>Timezone details</summary><dl className="calendar-detail-facts"><dt>Shop timezone</dt><dd>{a.timezone}</dd><dt>Start offset</dt><dd>{offset(a.starts_at, a.timezone)}</dd><dt>End offset</dt><dd>{offset(a.ends_at, a.timezone)}</dd></dl></details>
     <AppointmentDestination businessId={businessId} appointmentId={a.id} />
-    <AppointmentCrew businessId={businessId} shopId={a.shop_id} appointmentId={a.id} editable={['pending', 'confirmed'].includes(a.status)} onChanged={onChanged} onDenied={onDenied} />
+    <AppointmentCrew businessId={businessId} shopId={a.shop_id} appointmentId={a.id} editable={['pending', 'confirmed'].includes(a.status)} onOpenSchedules={onOpenSchedules && (() => onOpenSchedules(a.shop_id, localDate(new Date(a.starts_at), a.timezone)))} onChanged={onChanged} onDenied={onDenied} />
   </section>
 }

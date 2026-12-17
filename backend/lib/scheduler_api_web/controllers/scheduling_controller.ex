@@ -8,6 +8,7 @@ defmodule SchedulerApiWeb.SchedulingController do
         :team,
         :candidates,
         :shifts,
+        :shift_detailers,
         :employee_shifts,
         :own_jobs,
         :own_shifts,

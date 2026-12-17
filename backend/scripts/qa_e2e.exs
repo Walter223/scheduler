@@ -177,6 +177,42 @@ defmodule SchedulerApi.QAE2E do
     File.write!(path() <> ".work", Jason.encode!(%{business_id: business.id, appointment_id: booking.id}))
   end
 
+  def prepare_shift(f) do
+    guard!(f)
+    business = Repo.get_by!(Business, slug: f["run_id"] <> "-a")
+    shops = Repo.all(from s in SchedulerApi.Organizations.Shop, where: s.business_id == ^business.id, order_by: s.id)
+    [shop, _] = shops
+    price = Repo.get_by!(ServicePrice, shop_id: shop.id)
+    %{rows: [[today, tomorrow, start]]} = Repo.query!(
+      "SELECT d, d + 1, ((d + 1) + time '09:00') AT TIME ZONE $1 FROM (SELECT (now() AT TIME ZONE $1)::date AS d) local_day",
+      [shop.timezone], log: false)
+    start = DateTime.truncate(start, :second)
+
+    {:ok, detailer} =
+      SchedulerApi.Employment.create_employment(business, %{
+        first_name: "Schedule", last_name: "Fixture", classification: :detailer, starts_on: today
+      })
+
+    for location <- shops do
+      {:ok, _} = SchedulerApi.Employment.assign_shop(detailer, location, %{starts_on: today})
+    end
+
+    # Seed the exact calendar scenario even when tomorrow is a public booking closure.
+    booking = Repo.insert!(%Appointment{
+      business_id: business.id, shop_id: shop.id, service_price_id: price.id,
+      starts_at: start, duration_minutes: 60, price_cents: 5000,
+      customer_first_name: "Schedule", customer_last_name: "Guest",
+      customer_email: "schedule@example.invalid", customer_phone: "303-555-0100",
+      vehicle_make: "Test", vehicle_model: "Vehicle"
+    })
+
+    File.write!(System.fetch_env!("BFF_E2E_FIXTURE") <> ".ops-shift", Jason.encode!(%{
+      business_id: business.id, shop_id: shop.id, appointment_id: booking.id,
+      date: tomorrow, status: booking.status, starts_at: start,
+      ends_at: DateTime.add(start, 90 * 60)
+    }))
+  end
+
   def cleanup_booking(f) do
     guard!(f)
     service = Repo.get_by(Service, description: marker(f))
