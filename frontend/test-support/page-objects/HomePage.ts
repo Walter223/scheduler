@@ -13,10 +13,12 @@ export class HomePage {
     this.servicesNavigationLink = page.getByRole('navigation').getByRole('link', { name: 'Services', exact: true })
   }
 
+  /** Open the customer landing page. */
   async goto() {
     await this.page.goto('/')
   }
 
+  /** Open the service catalog through the customer navigation. */
   async openServices() {
     await this.servicesNavigationLink.click()
   }

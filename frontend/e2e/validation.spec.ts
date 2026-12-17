@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures'
-import { customer } from './booking-helpers'
+import { customer } from '../test-support/utils/booking'
 
 test('validated fields preserve blur validation, label associations and phone formatting', async ({ booking, contactPage }) => {
   await contactPage.openBooking(booking)

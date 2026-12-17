@@ -1,8 +1,10 @@
+import { setupWorkspace } from '../test-support/page-objects/SetupPage'
+import { captureLocationLayout } from '../test-support/utils/visual-checks'
 import {readFileSync,mkdirSync} from 'node:fs'
 import {join} from 'node:path'
 import {homedir} from 'node:os'
 import {test,expect} from '../ci/test'
-import {AdminPage} from './pages/AdminPage'
+import {AdminPage} from '../test-support/page-objects/AdminPage'
 const {users}=JSON.parse(readFileSync(process.env.BFF_E2E_FIXTURE!,'utf8'))
 test('first location saves physical, mobile and combined plans without duplicating a shop',async({page})=>{
  const admin=new AdminPage(page);await admin.login(users.find((u:{kind:string})=>u.kind==='golden_owner'))
@@ -10,9 +12,9 @@ test('first location saves physical, mobile and combined plans without duplicati
  const before=await (await page.request.get('/api/admin/context')).json()
  const business=before.businesses.find((b:{name:string})=>b.name==='Golden Independent Studio')||before.businesses[0]
  await page.goto(`/setup/${business.id}`)
- await expect(page.getByRole('region',{name:'Business setup'}).getByRole('status')).toHaveText(/Begin setup to save|Saved setup loaded/)
+ await expect(setupWorkspace(page).getByRole('status')).toHaveText(/Begin setup to save|Saved setup loaded/)
  if(await page.getByRole('button',{name:'Begin setup',exact:true}).isVisible())await page.getByRole('button',{name:'Begin setup',exact:true}).click()
- const setup=page.getByRole('region',{name:'Business setup'})
+ const setup=setupWorkspace(page)
  await expect(setup.getByRole('button',{name:'Your business',exact:true})).toBeVisible()
  const endpoint=`/api/admin/businesses/${business.id}/onboarding`
  const initial=(await (await page.request.get(endpoint)).json()).data
@@ -23,12 +25,12 @@ test('first location saves physical, mobile and combined plans without duplicati
  }else await setup.getByRole('button',{name:'Locations',exact:true}).click()
  const folder=join(process.env.MAGNUM_SCREENSHOT_ARCHIVE||(!process.env.CI?join(homedir(),'projects','Magnum-Screenshots'):test.info().outputDir),'ux-c1-first-location',new Date().toISOString().replaceAll(':','-'))
  mkdirSync(folder,{recursive:true})
- async function capture(state:string){for(const width of [1440,768,390]){await page.setViewportSize({width,height:1000});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:join(folder,`${state}-${width}.png`),fullPage:true})}}
+
  await expect(setup.getByRole('heading',{name:'Where will you serve customers?'})).toBeVisible()
  await setup.getByRole('button',{name:'Save and continue',exact:true}).click()
  await expect(setup.getByText('Enter the street address.',{exact:true})).toBeVisible()
  await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuenow','17')
- await capture('physical-required-address')
+ await captureLocationLayout(page, folder, 'physical-required-address')
  await setup.getByLabel('Location name',{exact:true}).fill('Preview studio')
  const shop = setup.getByRole('group',{name:'Shop address', exact:true})
  await shop.getByLabel('Country').selectOption('CA')
@@ -42,7 +44,7 @@ test('first location saves physical, mobile and combined plans without duplicati
  await expect(shop.getByLabel('City or town')).toHaveValue('Montréal')
  await shop.getByLabel('Province or territory').fill('Québec')
  await shop.getByLabel('Postal code').fill('H2X 1Y4')
- await capture('physical')
+ await captureLocationLayout(page, folder, 'physical')
  await setup.getByRole('radio',{name:/Both/}).check()
  const dispatch = setup.getByRole('group',{name:'Private dispatch base',exact:true})
  await expect(dispatch.getByLabel('Street address')).toHaveValue('')
@@ -69,12 +71,12 @@ test('first location saves physical, mobile and combined plans without duplicati
  await expect(shop.getByLabel('Unit, suite or floor (optional)')).toHaveValue('Unité 2')
  await expect(dispatch.getByLabel('Country')).toHaveValue('MX')
  await expect(dispatch.getByLabel('Postal code')).toHaveValue('01000')
- await capture('combined-saved')
+ await captureLocationLayout(page, folder, 'combined-saved')
  await setup.getByRole('radio',{name:/We travel/}).check()
  await setup.getByRole('button',{name:'Save draft',exact:true}).click()
  await expect(setup.getByRole('status')).toHaveText('Saved to this business.')
  await page.reload();await expect(dispatch.getByLabel('Street address')).toHaveValue('Calle Año Nuevo 4')
- await capture('mobile-saved')
+ await captureLocationLayout(page, folder, 'mobile-saved')
  await setup.getByRole('button',{name:'Back',exact:true}).click()
  await setup.getByRole('button',{name:'Locations',exact:true}).click()
  await expect(setup.getByLabel('Cities or service areas (one per line)')).toHaveValue('Denver\nAurora')

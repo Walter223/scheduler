@@ -1,12 +1,13 @@
+import { setupWorkspace } from '../test-support/page-objects/SetupPage'
 import {captureRoot} from '../ci/capture-root'
 import {readFileSync,mkdirSync} from 'node:fs'
 import {test,expect} from '../ci/test'
-import {AdminPage} from './pages/AdminPage'
+import {AdminPage} from '../test-support/page-objects/AdminPage'
 const {users}=JSON.parse(readFileSync(process.env.BFF_E2E_FIXTURE!,'utf8'))
 test('Owner branding presets save resume and remain unpublished',async({page})=>{
  const admin=new AdminPage(page);await admin.login(users.find((u:{kind:string})=>u.kind==='owner'))
  await page.getByRole('link',{name:'Resume Setup',exact:true}).click()
- const setup=page.getByRole('region',{name:'Business setup'})
+ const setup=setupWorkspace(page)
  await setup.getByRole('button',{name:'Branding',exact:true}).click()
  const fields={'Business display name':'Fictional Studio','Public contact email':'invalid','Public contact phone':'+1 555 010 1234','Primary color':'#173348','Secondary color':'#eff4f8','Accent color':'#755230'}
  for(const [label,value] of Object.entries(fields))await setup.getByLabel(label,{exact:true}).fill(value)

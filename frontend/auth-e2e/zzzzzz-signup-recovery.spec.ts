@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs'
 import {randomBytes} from 'node:crypto'
 import {test,expect} from '../ci/test'
-import {AdminPage} from './pages/AdminPage'
+import {AdminPage} from '../test-support/page-objects/AdminPage'
 const {users}=JSON.parse(readFileSync(process.env.BFF_E2E_FIXTURE!,'utf8'))
 test('Owner with only temporary login binding gets JSON 403, restarts signup, and repeated reads never consume proof',async({page,context})=>{
  const admin=new AdminPage(page)

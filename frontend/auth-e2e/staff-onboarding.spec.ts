@@ -1,14 +1,15 @@
+import { setupWorkspace } from '../test-support/page-objects/SetupPage'
 import {captureRoot} from '../ci/capture-root'
 import {readFileSync,mkdirSync} from 'node:fs'
 import {test,expect} from '../ci/test'
-import {AdminPage} from './pages/AdminPage'
+import {AdminPage} from '../test-support/page-objects/AdminPage'
 const file=process.env.BFF_E2E_FIXTURE
 if(!file)throw Error('Use isolated runner')
 const {users}=JSON.parse(readFileSync(file,'utf8')) as {users:{kind:string;username:string;password:string}[]}
 test('real Owner proposes multi-shop management without granting access, validates and resumes staff',async({page})=>{
   const admin=new AdminPage(page);await admin.login(users.find(u=>u.kind==='owner')!)
   await page.getByRole('link',{name:'Resume Setup'}).click()
-  const setup=page.getByRole('region',{name:'Business setup'})
+  const setup=setupWorkspace(page)
   await expect(setup.getByText('Saved setup loaded.')).toBeVisible()
   await setup.getByRole('button',{name:'Your team',exact:true}).click()
   await setup.getByRole('button',{name:'Add proposed employee'}).click()

@@ -1,5 +1,5 @@
 import { test, expect, apiURL } from './fixtures'
-import { customer, gate, followingWeek } from './booking-helpers'
+import { customer, gate, followingWeek } from '../test-support/utils/booking'
 
 test('a competing booking refreshes slots and preserves the customer form', async ({ page, request, booking, contactPage }) => {
   await contactPage.openBooking(booking)

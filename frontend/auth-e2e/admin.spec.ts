@@ -1,19 +1,15 @@
-import { fillAddress } from './pages/address'
+import { getCurrentSession } from '../test-support/utils/session'
+import { checkAdminWidth } from '../test-support/utils/visual-checks'
+import { runAuthFixture } from '../test-support/utils/auth-fixtures'
+import { fillAddress } from '../test-support/utils/address'
 import {captureRoot} from '../ci/capture-root'
 import { readFileSync, mkdirSync } from 'node:fs'
-import { execFileSync } from 'node:child_process'
 import { test, expect } from '../ci/test'
-import { AdminPage } from './pages/AdminPage'
+import { AdminPage } from '../test-support/page-objects/AdminPage'
 const fixturePath = process.env.BFF_E2E_FIXTURE
 if (!fixturePath) throw new Error('Use npm run test:auth for isolated fixtures')
 const { users } = JSON.parse(readFileSync(fixturePath, 'utf8')) as {
   users: { kind: string; username: string; password: string }[]
-}
-function mutate(action: string) {
-  // Local fixture control only; no production endpoint, token fabrication or real account changes.
-  execFileSync('mix', ['run', '--no-start', 'scripts/auth_e2e.exs', action], {
-    cwd: '../backend', env: process.env, stdio: 'pipe', timeout: 120000,
-  })
 }
 for (const kind of ['owner', 'manager', 'shop_manager', 'employee']) {
   test(`real BFF ${kind} uses persisted capabilities without inferred classification permissions`, async ({ page }) => {
@@ -37,7 +33,7 @@ for (const kind of ['owner', 'manager', 'shop_manager', 'employee']) {
     await admin.logout()
     expect((await logout).status()).toBe(200)
     await expect(admin.account.getByRole('status')).toContainText('Signed out of Magnum')
-    const session = await page.request.get('/api/me')
+    const session = await getCurrentSession(page.request)
     expect(session.ok()).toBe(true)
     expect(await session.json()).toMatchObject({ authenticated: false })
     await expect(admin.business).toHaveCount(0)
@@ -55,7 +51,7 @@ test('mixed Owner and Manager scopes reset workspace and live revocation preserv
   await expect(page.getByText('Acceptance a shop 2', { exact: true })).toHaveCount(0)
   await expect(admin.navigation.getByRole('button', { name: 'Business settings' })).toHaveCount(0)
   await admin.business.selectOption({ label: 'Acceptance a' })
-  mutate('revoke_mixed')
+  runAuthFixture('revoke_mixed')
   await page.getByRole('button', { name: 'Refresh access' }).click()
   await expect(admin.business.getByRole('option', { name: 'Acceptance a', exact: true })).toHaveCount(0)
   await expect(admin.business).toHaveValue(/\d+/)
@@ -83,7 +79,7 @@ test('expired real-login session loses workspace on the next request', async ({ 
   const admin = new AdminPage(page)
   await admin.login(users.find(u => u.kind === 'shop_manager')!)
   await expect(admin.navigation.getByRole('button', { name: 'Staff schedules' })).toBeVisible()
-  mutate('expire_shop_manager')
+  runAuthFixture('expire_shop_manager')
   await page.getByRole('button', { name: 'Refresh access' }).click()
   await expect(page.getByText(/Access is unavailable/)).toBeVisible()
   await expect(admin.navigation.getByRole('button')).toHaveCount(0)
@@ -340,7 +336,7 @@ for (const kind of ['owner', 'shop_manager']) {
 
 for (const kind of ['owner', 'shop_manager']) {
   test(`real ${kind} manages individual crew members and optional lead without replacing teammates`, async ({ page }) => {
-    mutate('prepare_crew')
+    runAuthFixture('prepare_crew')
     const admin = new AdminPage(page)
     await admin.login(users.find(u => u.kind === kind)!)
     await admin.openCalendar()
@@ -373,7 +369,7 @@ for (const kind of ['owner', 'shop_manager']) {
     await expect(crew.getByRole('button', { name: 'Clear Lead Detailer' })).toBeDisabled()
     await crew.getByRole('button', { name: 'Make Fixture Detailer lead', exact: true }).click()
     await expect(crew.getByText('Fixture Detailer · Lead', { exact: true })).toBeVisible()
-    mutate(`qa_verify_crew_${kind}`)
+    runAuthFixture(`qa_verify_crew_${kind}`)
     await admin.logout()
     await expect(admin.crew).toHaveCount(0)
   })
@@ -386,27 +382,16 @@ test('Admin visual foundation is compact and accessible at desktop, tablet and m
   await expect(admin.dashboard.getByText('Appointments today', {exact:true})).toBeVisible()
   const directory = `${captureRoot}/magnum-admin-ux`
   mkdirSync(directory, { recursive: true })
-  async function checkWidth(width: number, name: string) {
-    await page.setViewportSize({ width, height: 1000 })
-    await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible()
-    const logout = page.getByRole('button', { name: 'Sign out', exact: true })
-    const bounds = await logout.boundingBox()
-    expect(bounds!.width).toBeLessThan(160)
-    expect(bounds!.height).toBeLessThanOrEqual(44)
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
-    const clipped = await page.locator('.admin-shell button:visible, .admin-shell input:visible, .admin-shell select:visible').evaluateAll(nodes => nodes.some(n => { const r=n.getBoundingClientRect(); return r.left < -1 || r.right > innerWidth+1 }))
-    expect(clipped).toBe(false)
-    await page.screenshot({ path: `${directory}/${name}-${width}.png`, fullPage: true, animations: 'disabled' })
-  }
+
   for (const width of [1440,1024,768,390,320]) {
     if (width > 900) await expect(page.getByRole('button', {name:'Menu',exact:true})).not.toBeVisible()
-    await checkWidth(width, 'dashboard')
+    await checkAdminWidth(page, directory, width, 'dashboard')
     if (width <= 900) {
       const menu = page.getByRole('button', { name: 'Menu', exact: true })
       await menu.focus()
       await page.keyboard.press('Enter')
       await expect(admin.navigation).toBeVisible()
-      await checkWidth(width, 'navigation')
+      await checkAdminWidth(page, directory, width, 'navigation')
       await page.keyboard.press('Enter')
       await expect(admin.navigation).not.toBeVisible()
     }
@@ -414,11 +399,11 @@ test('Admin visual foundation is compact and accessible at desktop, tablet and m
   await page.setViewportSize({width:1440,height:1000})
   await admin.openEmployees()
   await expect(admin.employees.getByRole('heading', {level:3}).first()).toBeVisible()
-  await checkWidth(1440, 'employees')
-  await checkWidth(390, 'employees')
+  await checkAdminWidth(page, directory, 1440, 'employees')
+  await checkAdminWidth(page, directory, 390, 'employees')
   await admin.employees.getByRole('button', {name:'Create employee', exact:true}).click()
   await expect(page.locator('dialog.employee-hr-dialog')).toBeVisible()
-  await checkWidth(320, 'employee-form')
+  await checkAdminWidth(page, directory, 320, 'employee-form')
   await page.getByRole('button', {name:'Cancel', exact:true}).click()
   await page.setViewportSize({width:1440,height:1000})
   await admin.openCalendar()
@@ -429,14 +414,14 @@ test('Admin visual foundation is compact and accessible at desktop, tablet and m
   await context
   await expect(admin.calendar.getByLabel('Calendar view')).toHaveValue('week')
   await expect(admin.calendar.getByRole('button', {name:/View Acceptance service/}).first()).toBeVisible()
-  await checkWidth(1440,'calendar')
-  await checkWidth(390,'calendar')
+  await checkAdminWidth(page, directory, 1440,'calendar')
+  await checkAdminWidth(page, directory, 390,'calendar')
   // Stress only display labels in this disposable browser; no grants or records change.
   await page.setViewportSize({width:320,height:1000})
   await page.getByRole('button', {name:'Menu',exact:true}).click()
   await admin.business.locator('option:checked').evaluate(n=>n.textContent='A very long independently owned business name for narrow viewport review')
   await admin.shop.locator('option:checked').evaluate(n=>n.textContent='A very long shop and operational location name for layout review')
   await page.locator('.admin-brand p').evaluate(n=>n.textContent='A very long independently owned business name for narrow viewport review')
-  await checkWidth(320,'long-selectors')
+  await checkAdminWidth(page, directory, 320,'long-selectors')
   await admin.logout()
 })

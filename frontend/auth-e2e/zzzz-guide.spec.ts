@@ -1,12 +1,13 @@
+import { setupWorkspace } from '../test-support/page-objects/SetupPage'
 import {captureRoot} from '../ci/capture-root'
 import {readFileSync,mkdirSync} from 'node:fs'
 import {test,expect} from '../ci/test'
-import {AdminPage} from './pages/AdminPage'
+import {AdminPage} from '../test-support/page-objects/AdminPage'
 const {users}=JSON.parse(readFileSync(process.env.BFF_E2E_FIXTURE!,'utf8'))
 test('real Owner reviews and approves structured guided setup edits and resumes history',async({page})=>{
  const admin=new AdminPage(page);await admin.login(users.find((u:{kind:string})=>u.kind==='owner'))
  await page.getByRole('link',{name:'Resume Setup',exact:true}).click()
- const setup=page.getByRole('region',{name:'Business setup'}),guide=page.getByRole('region',{name:'Guided setup assistant'})
+ const setup=setupWorkspace(page),guide=page.getByRole('region',{name:'Guided setup assistant'})
  await setup.getByRole('button',{name:'Branding',exact:true}).click()
  await setup.getByLabel('Business display name',{exact:true}).fill('Guided Fictional Studio')
  await setup.getByText('Guided setup assistant',{exact:true}).click()
