@@ -17,8 +17,8 @@ function failure(status: number, code: string) {
   if (status === 422) return 'The submitted crew change is invalid.'
   return 'The crew change could not be confirmed. Refresh before retrying.'
 }
-export default function AppointmentCrew({ businessId, shopId, appointmentId, editable, onChanged, onDenied }: {
-  businessId: number; shopId: number; appointmentId: number; editable: boolean; onChanged: () => void; onDenied: (message: string) => void
+export default function AppointmentCrew({ businessId, shopId, appointmentId, editable, onOpenSchedules, onChanged, onDenied }: {
+  businessId: number; shopId: number; appointmentId: number; editable: boolean; onOpenSchedules?: () => void; onChanged: () => void; onDenied: (message: string) => void
 }) {
   const [members, setMembers] = useState<Member[] | null>(null)
   const [candidates, setCandidates] = useState<Candidate[]>([])
@@ -98,7 +98,7 @@ export default function AppointmentCrew({ businessId, shopId, appointmentId, edi
           <label>Eligible Detailer<select disabled={busy} value={choice} onChange={e => setChoice(e.target.value)}><option value="">Choose a Detailer</option>{candidates.map(c => <option key={c.assignment_id} value={c.assignment_id}>{c.first_name} {c.last_name}</option>)}</select></label>
           <button className="secondary-button" disabled={busy || !choice}>Add Detailer</button>
         </form>
-        {!candidates.length && <p>No eligible Detailers on this page. A covering shift including the buffer and no overlapping job are required.</p>}
+        {!candidates.length && <div><p>No eligible Detailers on this page. A single active shift at this shop must cover the appointment and its 30-minute buffer. The Detailer cannot have overlapping work.</p>{onOpenSchedules && <button type="button" className="secondary-button" onClick={onOpenSchedules}>Open Staff schedules</button>}</div>}
         <nav aria-label="Eligible Detailer pages"><button className="secondary-button" disabled={busy || !cursor} onClick={() => { setCursor(''); setError('') }}>First candidates</button><button className="secondary-button" disabled={busy || !next} onClick={() => { setCursor(next ?? ''); setError('') }}>Next candidates</button></nav>
       </div>}
     </>}

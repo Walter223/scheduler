@@ -41,7 +41,10 @@ defmodule SchedulerApi.Employment.SchedulingHTTP do
     do: Appointments.list_authorized_shop_appointments(s, shop, opts)
 
   defp invoke(:shifts, s, _, shop, _, _, opts),
-    do: WorkSchedules.list_shop_shifts(s.user, shop, opts)
+    do: WorkSchedules.list_shop_schedule(s.user, shop, opts)
+
+  defp invoke(:shift_detailers, s, _, shop, _, _, opts),
+    do: WorkSchedules.list_shift_detailers(s.user, shop, opts)
 
   defp invoke(:employee_shifts, s, _, shop, path, _, opts) do
     with {:ok, e} <- period(shop, path),
@@ -170,7 +173,16 @@ defmodule SchedulerApi.Employment.SchedulingHTTP do
   defp payload(_, _), do: {:error, :invalid_input}
 
   defp options(q, a) do
-    reads = [:appointments, :team, :candidates, :shifts, :employee_shifts, :own_jobs, :own_shifts]
+    reads = [
+      :appointments,
+      :team,
+      :candidates,
+      :shifts,
+      :employee_shifts,
+      :own_jobs,
+      :own_shifts,
+      :shift_detailers
+    ]
 
     allowed =
       if a in [:shifts, :employee_shifts, :own_shifts],

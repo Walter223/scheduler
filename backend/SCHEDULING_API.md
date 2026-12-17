@@ -10,7 +10,8 @@ CSRF, exact Origin/controlled Referer checks and bounded private JSON parser.
 | GET `S/appointments` | Upcoming pending/confirmed shop appointments; existing appointment JSON/meta contract |
 | GET `T/candidates` | Appointment-specific eligible Detailer choices; bounded pages, minimal identity/period/assignment/name projection |
 | GET `T` | Active team and per-member `is_lead`; cursor pagination does not limit crew size |
-| GET `S/shifts` | Authorized shop shift history |
+| GET `S/shifts` | Authorized shop shift history, including staff display names |
+| GET `S/shift-detailers` | Minimal active Detailer assignments with effective dates for the selected shop. Uses the scheduling grant and a shop-bound cursor. |
 | GET `S/employees/:employee_id/periods/:period_id/shifts` | Authorized employee-period shift history at this shop |
 | GET `B/me/shifts` | Only linked actor's eligible period/assignment shifts |
 | GET `B/me/work` | Only linked Detailer's eligible current-period jobs |
@@ -57,6 +58,13 @@ Cancel/reschedule with active jobs returns conflict until explicit unassignment.
 Lead transfer is atomic, removal never promotes another member, and duplicate
 member requests never replace unrelated members. Legacy single-assignee APIs are
 not exposed/reinterpreted; their `:ambiguous_team` safeguard remains intact.
+
+Admin → Staff schedules lists shifts that overlap the selected shop-local date.
+The Add shift form uses one date for both times and asks for an unambiguous
+time during a daylight-saving transition. Managers can open this view for the
+appointment's shop and date from an empty crew picker, then return to the calendar
+after saving. Crew eligibility still requires one active shift covering the
+appointment and its 30-minute buffer. Adding crew leaves appointment status intact.
 
 Status codes: 201 for shift/member creation, otherwise 200 success; 401 invalid
 session; generic 403 unauthorized/mismatched references; 422 invalid input;

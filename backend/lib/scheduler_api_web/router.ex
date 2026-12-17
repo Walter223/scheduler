@@ -122,6 +122,8 @@ defmodule SchedulerApiWeb.Router do
 
     get "/shops/:shop_id/shifts", SchedulingController, :shifts, log: false
 
+    get "/shops/:shop_id/shift-detailers", SchedulingController, :shift_detailers, log: false
+
     get "/shops/:shop_id/employees/:employee_id/periods/:period_id/shifts",
         SchedulingController,
         :employee_shifts, log: false

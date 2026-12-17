@@ -3,6 +3,7 @@ import SetupWorkspace from '../components/SetupWorkspace'
 import AppointmentCalendar from '../components/AppointmentCalendar'
 import EmployeeDirectory from '../components/EmployeeDirectory'
 import OperationalDashboard from '../components/OperationalDashboard'
+import StaffSchedules from '../components/StaffSchedules'
 import SessionControls from '../components/SessionControls'
 
 type Shop = { timezone?: string; id: number; name: string; capabilities: string[] }
@@ -30,6 +31,7 @@ export default function AdminPage({ setupBusinessId, initialBusinessId = 0 }: { 
   const [businesses, setBusinesses] = useState<Business[]>([])
   const [businessId, setBusinessId] = useState(setupBusinessId ?? initialBusinessId)
   const [shopId, setShopId] = useState(0)
+  const [scheduleDate, setScheduleDate] = useState('')
   const [area, setArea] = useState('dashboard')
   const [open, setOpen] = useState(false)
   const [state, setState] = useState('')
@@ -39,7 +41,7 @@ export default function AdminPage({ setupBusinessId, initialBusinessId = 0 }: { 
 
   const accountChanged = useCallback((value: boolean) => {
     setAuthenticated(value)
-    if (!value) { setBusinesses([]); setBusinessId(0); setShopId(0); setArea('dashboard'); setState('') }
+    if (!value) { setBusinesses([]); setBusinessId(0); setShopId(0); setArea('dashboard'); setScheduleDate(''); setState('') }
   }, [])
 
   useEffect(() => {
@@ -72,6 +74,7 @@ export default function AdminPage({ setupBusinessId, initialBusinessId = 0 }: { 
         setBusinesses(current => JSON.stringify(current) === JSON.stringify(data.businesses) ? current : data.businesses)
         setBusinessId(selected?.id ?? 0)
         setShopId(nextShopId)
+        if (!sameBusiness || !keepShop) setScheduleDate('')
         setArea(sameBusiness && keepShop && allowed.includes(previous.area) ? previous.area : allowed[0] ?? 'dashboard')
         setState(selected ? '' : 'No management workspaces are available. Contact your business administrator.')
       } catch {
@@ -89,6 +92,11 @@ export default function AdminPage({ setupBusinessId, initialBusinessId = 0 }: { 
   const business = authenticated ? businesses.find(b => b.id === businessId) : undefined
   const shop = business?.shops.find(s => s.id === shopId)
   const available = business ? Array.from(new Set([...business.capabilities, ...(shop?.capabilities ?? [])])) : []
+  const openSchedules = useCallback((id: number, date: string) => {
+    setShopId(id)
+    setScheduleDate(date)
+    setArea('schedules')
+  }, [])
   const workspaceKey = `${businessId}:${shopId}:${[...available].sort().join(',')}`
   if (dedicated) return <main className="admin-shell platform-setup">
     <header className="admin-header"><div className="setup-title"><a href="/platform">MAGNUM</a><h1>Business Setup</h1></div><SessionControls onAuthenticationChange={accountChanged} /></header>
@@ -129,19 +137,24 @@ export default function AdminPage({ setupBusinessId, initialBusinessId = 0 }: { 
                 url.searchParams.set('business', String(selected.id))
                 window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash)
               }
-              setBusinessId(selected?.id ?? 0); setShopId(selected?.shops[0]?.id ?? 0); setArea('dashboard'); setOpen(false)
+              setBusinessId(selected?.id ?? 0); setShopId(selected?.shops[0]?.id ?? 0); setScheduleDate(''); setArea('dashboard'); setOpen(false)
             }}><option value={0} disabled>Select a business</option>{businesses.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
-            {business && business.shops.length > 0 && <><label htmlFor="admin-shop">Shop</label><select id="admin-shop" title={shop?.name ?? 'All Shops'} value={shopId} onChange={e => { setShopId(Number(e.target.value)); setArea('dashboard') }}>
+            {business && business.shops.length > 0 && <><label htmlFor="admin-shop">Shop</label><select id="admin-shop" title={shop?.name ?? 'All Shops'} value={shopId} onChange={e => { const id = Number(e.target.value); setShopId(id); setScheduleDate(''); if (area !== 'schedules') setArea('dashboard') }}>
               {business.all_shops.length > 0 && <option value={0}>All Shops</option>}
               {business.shops.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select></>}
-            <nav aria-label="Admin areas">{areas.filter(([key]) => (available.includes(key) || (key === 'employees' && available.includes('roster')))).map(([key, name]) => <button key={key} aria-current={area === key ? 'page' : undefined} onClick={() => { setArea(key); setOpen(false) }} aria-description={['schedules', 'compensation', 'access', 'settings'].includes(key) ? 'Planned section' : undefined}><span>{name}</span>{['schedules', 'compensation', 'access', 'settings'].includes(key) && <span className="admin-planned" aria-hidden="true">Planned</span>}</button>)}</nav>
+            <nav aria-label="Admin areas">{areas.filter(([key]) => (available.includes(key) || (key === 'employees' && available.includes('roster')))).map(([key, name]) => <button key={key} aria-current={area === key ? 'page' : undefined} onClick={() => { setArea(key); setOpen(false) }} aria-description={['compensation', 'access', 'settings'].includes(key) ? 'Planned section' : undefined}><span>{name}</span>{['compensation', 'access', 'settings'].includes(key) && <span className="admin-planned" aria-hidden="true">Planned</span>}</button>)}</nav>
           </aside>
           <section id="admin-workspace" tabIndex={-1} className="admin-content" aria-label="Workspace">
             {state && <p role="status">{state}</p>}
             {state.startsWith('Access is unavailable') && <a href="/auth/login">Sign in again</a>}
             <button className="secondary-button admin-refresh" onClick={() => setRevision(v => v + 1)}>Refresh access</button>
-            {business && <>{business.capabilities.includes('setup') && <p><a className="admin-button" href={`/setup/${business.id}`}>Resume Setup</a></p>}<p>Business: <strong>{business.name}</strong>{shop && <> · Shop: <strong>{shop.name}</strong></>}</p><h2>{areas.find(([key]) => key === area)?.[1]}</h2>{area === 'dashboard' ? (available.includes('appointments') && available.includes('schedules') ? <OperationalDashboard key={workspaceKey} businessId={business.id} shopId={shopId} /> : <p>Your workspace has no operational scheduling access. Choose a permitted management area.</p>) : area === 'appointments' ? <AppointmentCalendar key={workspaceKey} businessId={business.id} shopId={shopId} timezone={shop?.timezone ?? business.shops[0]?.timezone ?? 'America/Denver'} /> : area === 'employees' ? <EmployeeDirectory key={workspaceKey} businessId={business.id} shopId={shopId} hr={business.capabilities.includes('employees')} canManage={business.capabilities.includes('hr_manage')} shops={business.hr_shops ?? []} /> : <p>This area is planned. Management screens are not available yet.</p>}</>}
+            {business && <>{business.capabilities.includes('setup') && <p><a className="admin-button" href={`/setup/${business.id}`}>Resume Setup</a></p>}<p>Business: <strong>{business.name}</strong>{shop && <> · Shop: <strong>{shop.name}</strong></>}</p><h2>{areas.find(([key]) => key === area)?.[1]}</h2>{area === 'dashboard' ? (available.includes('appointments') && available.includes('schedules') ? <OperationalDashboard key={workspaceKey} businessId={business.id} shopId={shopId} /> : <p>Your workspace has no operational scheduling access. Choose a permitted management area.</p>) : area === 'appointments' ? <AppointmentCalendar key={workspaceKey} businessId={business.id} shopId={shopId} timezone={shop?.timezone ?? business.shops[0]?.timezone ?? 'America/Denver'} initialDate={scheduleDate} onOpenSchedules={openSchedules} /> : area === 'schedules' && available.includes('schedules') ? (
+                shop?.timezone && shop.capabilities.includes('schedules') ?
+                  <><StaffSchedules key={workspaceKey} businessId={business.id} shop={{ ...shop, timezone: shop.timezone }} selectedDate={scheduleDate} onDate={setScheduleDate} />
+                    {available.includes('appointments') && <button className="secondary-button" onClick={() => setArea('appointments')}>Return to calendar</button>}</>
+                  : <p>Select a specific shop to manage its shifts.</p>
+              ) : area === 'employees' ? <EmployeeDirectory key={workspaceKey} businessId={business.id} shopId={shopId} hr={business.capabilities.includes('employees')} canManage={business.capabilities.includes('hr_manage')} shops={business.hr_shops ?? []} /> : <p>This area is planned. Management screens are not available yet.</p>}</>}
           </section>
         </div>
       </>}

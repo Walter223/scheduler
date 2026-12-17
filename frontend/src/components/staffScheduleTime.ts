@@ -1,0 +1,46 @@
+const dateParts = (zone: string) => new Intl.DateTimeFormat('en-CA', {
+  timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit',
+})
+
+export function shopDate(instant: Date, zone: string) {
+  const parts = dateParts(zone).formatToParts(instant)
+  return ['year', 'month', 'day'].map(key => parts.find(part => part.type === key)!.value).join('-')
+}
+
+// Find the first instant on or after the shop date, including midnight clock changes.
+export function shopDayBounds(date: string, zone: string) {
+  const midnight = Date.parse(date + 'T00:00:00Z')
+  const formatter = dateParts(zone)
+  function boundary(guess: number, day: string) {
+    let low = guess / 1000 - 86400
+    let high = guess / 1000 + 86400
+    while (high - low > 1) {
+      const middle = Math.floor((low + high) / 2)
+      if (formatter.format(middle * 1000) < day) low = middle
+      else high = middle
+    }
+    return new Date(high * 1000).toISOString()
+  }
+  const next = midnight + 86400000
+  return [boundary(midnight, date), boundary(next, new Date(next).toISOString().slice(0, 10))]
+}
+
+// Round-trip possible offsets to distinguish a valid time from a DST gap or repeated hour.
+export function shopInstant(date: string, time: string, zone: string) {
+  const text = `${date}T${time}:00`
+  const guess = Date.parse(text + 'Z')
+  const formatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  })
+  function wall(instant: number) {
+    const parts = Object.fromEntries(formatter.formatToParts(instant).map(({ type, value }) => [type, value]))
+    return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}`
+  }
+  const offsets = new Set([-86400000, 0, 86400000].map(delta => {
+    const sample = guess + delta
+    return Date.parse(wall(sample) + 'Z') - sample
+  }))
+  const matches = [...offsets].map(offset => guess - offset).filter(instant => wall(instant) === text)
+  return matches.length === 1 ? new Date(matches[0]).toISOString() : null
+}
