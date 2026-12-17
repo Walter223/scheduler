@@ -1,7 +1,8 @@
+import { setupWorkspace } from '../test-support/page-objects/SetupPage'
 import {captureRoot} from '../ci/capture-root'
 import { readFileSync, mkdirSync } from 'node:fs'
 import { test, expect } from '../ci/test'
-import { AdminPage } from './pages/AdminPage'
+import { AdminPage } from '../test-support/page-objects/AdminPage'
 const file=process.env.BFF_E2E_FIXTURE
 if(!file)throw Error('Use isolated runner')
 const {users}=JSON.parse(readFileSync(file,'utf8')) as {users:{kind:string;username:string;password:string}[]}
@@ -45,7 +46,7 @@ test('real multi-business Owner resumes dedicated Setup, preserves selection and
   await expect(page).toHaveURL(`/setup/${first}`)
   await expect(page.getByRole('heading',{name:'Business Setup',exact:true})).toBeVisible()
   await expect(page.getByRole('navigation',{name:'Admin areas'})).toHaveCount(0)
-  const setup=page.getByRole('region',{name:'Business setup'})
+  const setup=setupWorkspace(page)
   await expect(setup.getByRole('status')).toHaveText(/Begin setup to save|Saved setup loaded/)
   if(await setup.getByRole('button',{name:'Begin setup',exact:true}).isVisible()){await setup.getByRole('button',{name:'Begin setup',exact:true}).click();await expect(setup.getByRole('status')).toHaveText('Saved to this business.');await page.reload()}
   await expect(page.getByText('Saved setup loaded.')).toBeVisible()
@@ -68,5 +69,5 @@ test('real multi-business Owner resumes dedicated Setup, preserves selection and
   await page.getByRole('button',{name:'Sign out',exact:true}).click()
   await page.reload()
   await expect(page.getByRole('link',{name:'Staff sign in'})).toBeVisible()
-  await expect(page.getByRole('region',{name:'Business setup'})).toHaveCount(0)
+  await expect(setupWorkspace(page)).toHaveCount(0)
 })

@@ -1,40 +1,31 @@
-import { readFileSync } from 'node:fs'
 import { test, expect } from '../ci/test'
-import type { Page } from '../ci/test'
-
-type Fixture = { kind: string; username: string; password: string }
-const path = process.env.BFF_E2E_FIXTURE
-if (!path) throw new Error('Run npm run test:auth to provision isolated fixtures')
-const { users } = JSON.parse(readFileSync(path, 'utf8')) as { users: Fixture[] }
-
-async function login(page: Page, kind: string) {
-  const user = users.find((entry) => entry.kind === kind)!
-  await page.goto('/')
-  await expect(page.getByRole('link', { name: 'Staff sign in' })).toHaveCount(0)
-  await page.goto('/admin')
-  await page.getByRole('link', { name: 'Staff sign in' }).click()
-  // A real Keycloak form, real authorization code and real signed ID token.
-  await page.getByRole('textbox', { name: /email|username/i }).fill(user.username)
-  await page.getByLabel('Password', { exact: true }).fill(user.password)
-  await page.getByRole('button', { name: /sign in/i }).click()
-}
+import { AdminPage } from '../test-support/page-objects/AdminPage'
+import { readAuthUsers } from '../test-support/utils/auth-fixtures'
+import { getAppCookies } from '../test-support/utils/session'
+const users = readAuthUsers()
 
 test('active verified staff can log in, receive session-bound CSRF, and log out locally', async ({ page, context }) => {
-  await login(page, 'active')
+  const admin = new AdminPage(page)
+  await page.goto('/')
+  await expect(admin.signIn).toHaveCount(0)
+  await admin.login(users.find(user => user.kind === 'active')!)
   await expect(page.getByText('Signed in as E2E', { exact: true })).toBeVisible()
-  const cookies = await context.cookies('http://localhost:5174')
+  const cookies = await getAppCookies(context)
   const session = cookies.find((cookie) => cookie.name === 'magnum_session_dev')
   expect(Boolean(session?.httpOnly && session.sameSite === 'Lax' && session.path === '/')).toBe(true)
   expect(cookies.some((cookie) => cookie.name === 'magnum_login_dev')).toBe(false)
-  await page.getByRole('button', { name: 'Sign out', exact: true }).click()
+  await admin.signOut.click()
   await expect(page.getByRole('status')).toContainText('Signed out of Magnum')
-  expect((await context.cookies('http://localhost:5174')).some((cookie) => cookie.name === 'magnum_session_dev')).toBe(false)
+  expect((await getAppCookies(context)).some((cookie) => cookie.name === 'magnum_session_dev')).toBe(false)
 
 })
 
 test('unknown verified identity remains pending and never receives a Magnum session', async ({ page, context }) => {
-  await login(page, 'pending')
+  const admin = new AdminPage(page)
+  await page.goto('/')
+  await expect(admin.signIn).toHaveCount(0)
+  await admin.login(users.find(user => user.kind === 'pending')!)
   await expect(page.getByRole('status')).toHaveText('Your Magnum account is not available for sign-in. Contact your administrator.')
-  expect((await context.cookies('http://localhost:5174')).some((cookie) => cookie.name === 'magnum_session_dev')).toBe(false)
+  expect((await getAppCookies(context)).some((cookie) => cookie.name === 'magnum_session_dev')).toBe(false)
 
 })

@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures'
-import { AdminPage } from './pages/AdminPage'
+import { AdminPage } from '../test-support/page-objects/AdminPage'
 test('direct anonymous Admin entry stays separate from public navigation', async ({ page }) => {
   const admin = new AdminPage(page)
   await page.setViewportSize({ width: 390, height: 844 })

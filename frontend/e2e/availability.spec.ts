@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures'
-import { gate, followingWeek } from './booking-helpers'
+import { gate, followingWeek } from '../test-support/utils/booking'
 
 test('obsolete availability requests are cancelled when the date changes', async ({ page, booking, contactPage }) => {
   await contactPage.openBooking(booking)

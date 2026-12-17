@@ -1,5 +1,6 @@
 import type { Locator } from '@playwright/test'
 
+/** Fill the required address fields in a named group, using Denver fixture defaults. */
 export async function fillAddress(
   parent: Locator, street: string, group = 'Shop address',
   city = 'Denver', region = 'CO', code = '80202',

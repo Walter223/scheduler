@@ -190,14 +190,21 @@ public test route or scheduling bypass is used; business/default shop remain.
 For ownership-checked recovery after a forcibly interrupted process, see
 [backend verification documentation](../backend/README.md#parallel-anonymous-playwright).
 
-### Page objects and automatic retries
+### Playwright specs, page objects, and helper utilities
 
-`e2e/pages/HomePage.ts` owns `/` links/navigation; `ServicesPage.ts` owns service
-options and booking links at `/services`; `ContactPage.ts` owns `/contact` fields,
-slots, submission and confirmation locators/actions. Page objects contain no
-assertions, inheritance or selector-repair logic. Specs retain UI, accessibility,
-network and saved-data assertions. `booking-helpers.ts` contains only shared
-customer data, date arithmetic and response gates. API tests use no page objects.
+- `e2e/`, `auth-e2e/`, and `api/` contain the anonymous browser, real-Keycloak,
+  and direct HTTP specs and their suite-specific fixtures. Keep test ordering,
+  isolation, cleanup and diagnostics in their existing runners.
+- `test-support/page-objects/` contains locators and page-specific actions.
+  Use descriptive names and one-line locator declarations. Keep expectations in
+  specs or dedicated assertion helpers.
+- `test-support/utils/` contains shared UI controls, session and fixture helpers,
+  address entry, visual assertions, and booking data. Place controls used by
+  multiple pages here. Give reusable functions a short usage comment.
+- Keep setup calls, steps, and assertions in specs. Extract named helper
+  functions out of specs. Prefer roles and labels, and preserve sanitized
+  diagnostics. Never record session credentials or raw identity-provider data.
+
 
 Local failures get **1 retry**; CI failures get **2**. Passing tests execute once.
 The default reporter remains `list`: a retry-pass is explicitly **flaky**, while

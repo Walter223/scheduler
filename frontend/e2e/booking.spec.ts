@@ -1,6 +1,6 @@
 import {fixtures} from './runner'
 import { test, expect, apiURL } from './fixtures'
-import { customer, gate, followingWeek } from './booking-helpers'
+import { customer, gate, followingWeek } from '../test-support/utils/booking'
 
 for (const offering of [
   { name: 'Basic Detail', size: 'Small', price: '$59.99', duration: '60 min' },

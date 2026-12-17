@@ -1,7 +1,8 @@
+import { keycloakUsername, keycloakPassword, keycloakSignIn } from '../test-support/utils/session'
 import {captureRoot} from '../ci/capture-root'
 import { readFileSync, mkdirSync } from 'node:fs'
 import { test, expect } from '../ci/test'
-import {AdminPage} from './pages/AdminPage'
+import {AdminPage} from '../test-support/page-objects/AdminPage'
 const path = process.env.BFF_E2E_FIXTURE
 if (!path) throw Error('Use isolated test:auth runner')
 const { users, run_id } = JSON.parse(readFileSync(path, 'utf8')) as { run_id: string; users: {kind: string; username: string; password: string}[] }
@@ -16,9 +17,9 @@ for (const kind of ['pending', 'owner']) test(`real ${kind} signup, Owner access
   if (kind === 'pending') {await page.screenshot({fullPage: true, path: `${folder}/entry.png`});await page.setViewportSize({width:390,height:1000});await page.screenshot({fullPage:true,path:`${folder}/entry-390.png`});await page.setViewportSize({width:1440,height:1000})}
   await page.getByRole('button', {name: 'I already have an account'}).click()
   if(kind === 'pending'){
-  await page.getByRole('textbox', {name: /email|username/i}).fill(identity.username)
-  await page.getByLabel('Password', {exact: true}).fill(identity.password)
-  await page.getByRole('button', {name: /sign in/i}).click()
+  await keycloakUsername(page).fill(identity.username)
+  await keycloakPassword(page).fill(identity.password)
+  await keycloakSignIn(page).click()
   }
   await expect(page.getByLabel('Business name')).toBeVisible()
   if (kind === 'pending') {

@@ -2,9 +2,9 @@ import { readFile } from 'node:fs/promises'
 import { fixtures } from './runner'
 import { test as base, expect } from '../ci/test'
 import type { Service } from '../src/types/booking'
-import { HomePage } from './pages/HomePage'
-import { ServicesPage } from './pages/ServicesPage'
-import { ContactPage } from './pages/ContactPage'
+import { HomePage } from '../test-support/page-objects/HomePage'
+import { ServicesPage } from '../test-support/page-objects/ServicesPage'
+import { ContactPage } from '../test-support/page-objects/ContactPage'
 
 export const apiURL = 'http://127.0.0.1:4002'
 

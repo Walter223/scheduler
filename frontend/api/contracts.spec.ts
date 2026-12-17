@@ -1,31 +1,7 @@
-import { readFile } from 'node:fs/promises'
+import { catalogServices, dateAfter, isoDate, expectPrivateDenial } from '../test-support/utils/api-contracts'
 import { test, expect } from './fixtures'
 import type { Service } from '../src/types/booking'
 
-// Read the invocation-owned catalog without allocating dates or launching a browser.
-async function catalogServices() {
-  const path = process.env.MAGNUM_E2E_MANIFEST
-  if (!path) throw new Error('Missing invocation-owned E2E manifest')
-  const { services } = JSON.parse(await readFile(path, 'utf8')) as { services: Service[] }
-  return services
-}
-
-// Calendar arithmetic on Denver's date, independent of the host timezone and DST.
-function dateAfter(days: number) {
-  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Denver',
-    year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
-  const date = new Date(`${today}T12:00:00Z`)
-  date.setUTCDate(date.getUTCDate() + days)
-  return date
-}
-const isoDate = (date: Date) => date.toISOString().slice(0, 10)
-
-function expectPrivateDenial(status: number, headers: Record<string, string>, body: unknown) {
-  expect(status).toBe(401)
-  expect(headers['cache-control']).toBe('no-store')
-  // Exact equality rules out customer fields, appointment arrays and pagination leaks.
-  expect(body).toEqual({ error: 'authentication_required' })
-}
 
 test('public services expose the catalog JSON contract through the Vite proxy', async ({ request }) => {
   const response = await request.get('/api/services')

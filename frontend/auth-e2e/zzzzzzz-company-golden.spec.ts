@@ -1,7 +1,8 @@
+import { setupWorkspace } from '../test-support/page-objects/SetupPage'
 import {captureRoot} from '../ci/capture-root'
 import {readFileSync,mkdirSync} from 'node:fs'
-import {test,expect} from './helpers/signup-test'
-import {AdminPage} from './pages/AdminPage'
+import {test,expect} from '../test-support/utils/signup-test'
+import {AdminPage} from '../test-support/page-objects/AdminPage'
 const {users,run_id}=JSON.parse(readFileSync(process.env.BFF_E2E_FIXTURE!,'utf8'))
 test('authenticated Owner creates an independent company without leaving signup before confirmation',async({page})=>{
  const admin=new AdminPage(page)
@@ -33,7 +34,7 @@ test('authenticated Owner creates an independent company without leaving signup 
  await admin.business.selectOption(String(created.id))
  await page.goto(`/setup/${created.id}`)
  await page.getByRole('button',{name:'Begin setup',exact:true}).click()
- await expect(page.getByRole('region',{name:'Business setup'}).getByRole('button',{name:'Configure Golden Initial Shop',exact:true})).toBeVisible()
+ await expect(setupWorkspace(page).getByRole('button',{name:'Configure Golden Initial Shop',exact:true})).toBeVisible()
  await page.screenshot({path:`${captureRoot}/magnum-signup/golden-existing-setup.png`,fullPage:true})
  await page.goto('/admin');await admin.logout()
 })
