@@ -177,7 +177,7 @@ defmodule SchedulerApi.QAE2E do
     File.write!(path() <> ".work", Jason.encode!(%{business_id: business.id, appointment_id: booking.id}))
   end
 
-  def prepare_shift(f) do
+  def prepare_shift(f, weekly? \\ false) do
     guard!(f)
     business = Repo.get_by!(Business, slug: f["run_id"] <> "-a")
     shops = Repo.all(from s in SchedulerApi.Organizations.Shop, where: s.business_id == ^business.id, order_by: s.id)
@@ -186,15 +186,36 @@ defmodule SchedulerApi.QAE2E do
     %{rows: [[today, tomorrow, start]]} = Repo.query!(
       "SELECT d, d + 1, ((d + 1) + time '09:00') AT TIME ZONE $1 FROM (SELECT (now() AT TIME ZONE $1)::date AS d) local_day",
       [shop.timezone], log: false)
-    start = DateTime.truncate(start, :second)
+    {tomorrow, start} =
+      if weekly? && Date.day_of_week(tomorrow) == 7,
+        do: {Date.add(tomorrow, 1), DateTime.add(start, 1, :day)},
+        else: {tomorrow, start}
+
+    start = start |> DateTime.add(if(weekly?, do: 7200, else: 0)) |> DateTime.truncate(:second)
+    effective_on = if weekly?, do: Date.add(today, -14), else: today
+    worker_name = if weekly?, do: "Weekly", else: "Schedule"
 
     {:ok, detailer} =
       SchedulerApi.Employment.create_employment(business, %{
-        first_name: "Schedule", last_name: "Fixture", classification: :detailer, starts_on: today
+        first_name: worker_name, last_name: "Fixture", classification: :detailer, starts_on: effective_on
       })
 
-    for location <- shops do
-      {:ok, _} = SchedulerApi.Employment.assign_shop(detailer, location, %{starts_on: today})
+    [assignment | _] =
+      for location <- shops do
+        {:ok, item} = SchedulerApi.Employment.assign_shop(detailer, location, %{starts_on: effective_on})
+        item
+      end
+
+    if weekly? do
+      %{rows: [[previous]]} = Repo.query!(
+        "SELECT (($1::date - 7) + time '11:00') AT TIME ZONE $2", [tomorrow, shop.timezone], log: false)
+      owner = user!(f, "owner")
+      {:ok, session, credential} = SchedulerApi.Accounts.create_session(owner)
+      previous = DateTime.truncate(previous, :second)
+      {:ok, _} = SchedulerApi.Employment.WorkSchedules.create_shift(credential, assignment, %{
+        starts_at: previous, ends_at: DateTime.add(previous, 90 * 60)
+      })
+      {:ok, _} = SchedulerApi.Accounts.revoke_session(session, :logout)
     end
 
     # Seed the exact calendar scenario even when tomorrow is a public booking closure.
@@ -206,7 +227,8 @@ defmodule SchedulerApi.QAE2E do
       vehicle_make: "Test", vehicle_model: "Vehicle"
     })
 
-    File.write!(System.fetch_env!("BFF_E2E_FIXTURE") <> ".ops-shift", Jason.encode!(%{
+    suffix = if weekly?, do: ".ops-week", else: ".ops-shift"
+    File.write!(System.fetch_env!("BFF_E2E_FIXTURE") <> suffix, Jason.encode!(%{
       business_id: business.id, shop_id: shop.id, appointment_id: booking.id,
       date: tomorrow, status: booking.status, starts_at: start,
       ends_at: DateTime.add(start, 90 * 60)

@@ -13,6 +13,7 @@ defmodule SchedulerApiWeb.SchedulingController do
         :own_jobs,
         :own_shifts,
         :create_shift,
+        :save_week,
         :cancel_shift,
         :reschedule_shift,
         :add,
@@ -53,6 +54,10 @@ defmodule SchedulerApiWeb.SchedulingController do
 
       {:error, :persistence_failed} ->
         conn |> put_status(503) |> json(%{error: "operation_unavailable"})
+
+      {:error, {:week_day, date, reason}} ->
+        status = if reason == :invalid_input, do: 422, else: 409
+        conn |> put_status(status) |> json(%{error: Atom.to_string(reason), date: date})
 
       {:error, e}
       when e in [

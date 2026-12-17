@@ -135,6 +135,7 @@ defmodule SchedulerApiWeb.Router do
   scope "/api/admin/businesses/:business_id/shops/:shop_id", SchedulerApiWeb do
     pipe_through :admin_write
     post "/shifts", SchedulingController, :create_shift, log: false
+    post "/shifts/week", SchedulingController, :save_week, log: false
     post "/shifts/:shift_id/cancel", SchedulingController, :cancel_shift, log: false
     post "/shifts/:shift_id/reschedule", SchedulingController, :reschedule_shift, log: false
     post "/appointments/:appointment_id/team", SchedulingController, :add, log: false

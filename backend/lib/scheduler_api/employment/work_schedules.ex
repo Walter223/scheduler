@@ -30,6 +30,131 @@ defmodule SchedulerApi.Employment.WorkSchedules do
   def reschedule_shift(credential, shift, attrs, opts \\ []),
     do: mutate(:reschedule, credential, shift, attrs, opts)
 
+  @doc "Apply a single Detailer's changed days atomically using their observed active shifts."
+  def save_week(credential, %Shop{} = shop, assignment_id, days) do
+    Repo.transaction(fn ->
+      business = RoleManagement.lock_business(%Business{id: shop.business_id})
+      actor = lock_actor(credential, business)
+
+      unless actor && Authorization.authorize(actor.user, :schedule_manage, shop) == :ok,
+        do: Repo.rollback(:forbidden)
+
+      shop = Repo.get!(Shop, shop.id)
+
+      case reference(:create, %ShopAssignment{id: assignment_id}) do
+        %{shop_id: id, business_id: business_id} = ref
+        when id == shop.id and business_id == shop.business_id ->
+          target = lock_target(ref, :create)
+
+          unless target && target.employment.classification == :detailer,
+            do: Repo.rollback(:ineligible_assignment)
+
+          Enum.each(days, &save_day(credential, target, &1))
+          %{saved: true}
+
+        _ ->
+          Repo.rollback(:forbidden)
+      end
+    end)
+  rescue
+    _ in [Postgrex.Error, Ecto.ConstraintError, DBConnection.ConnectionError] ->
+      {:error, :persistence_failed}
+  end
+
+  defp save_day(credential, target, %{date: date, expected: expected, hours: hours}) do
+    %{rows: [[first, last]]} =
+      Repo.query!(
+        "SELECT $1::date::timestamp AT TIME ZONE $2, ($1::date + 1)::timestamp AT TIME ZONE $2",
+        [date, target.shop.timezone],
+        log: false
+      )
+
+    shifts =
+      Repo.all(
+        from w in WorkShift,
+          where:
+            w.assignment_id == ^target.assignment_id and w.status == :active and
+              w.starts_at < ^last and w.ends_at > ^first,
+          order_by: w.id,
+          lock: "FOR UPDATE"
+      )
+
+    fail = fn reason -> Repo.rollback({:week_day, date, reason}) end
+
+    attrs =
+      case hours do
+        :off ->
+          :off
+
+        {starts_at, ends_at} ->
+          with {:ok, starts_at} <- local_instant(starts_at, date, target.shop),
+               {:ok, ends_at} <- local_instant(ends_at, date, target.shop),
+               :lt <- DateTime.compare(starts_at, ends_at) do
+            %{starts_at: starts_at, ends_at: ends_at}
+          else
+            _ -> fail.(:invalid_input)
+          end
+      end
+
+    cond do
+      unchanged_day?(shifts, attrs) ->
+        :ok
+
+      Enum.map(shifts, & &1.id) != expected ->
+        fail.(:stale_schedule)
+
+      Enum.any?(shifts, fn shift ->
+        DateTime.compare(shift.starts_at, first) == :lt or
+            DateTime.compare(shift.ends_at, last) == :gt
+      end) ->
+        fail.(:overnight_shift)
+
+      true ->
+        case apply_day(credential, target.assignment, shifts, attrs) do
+          :ok -> :ok
+          {:error, reason} -> fail.(reason)
+        end
+    end
+  end
+
+  defp local_instant(text, date, shop) do
+    with {:ok, instant, offset} <- DateTime.from_iso8601(text),
+         {:ok, instant} <- WorkShift.instant(instant),
+         local = instant |> DateTime.to_naive() |> NaiveDateTime.add(offset),
+         true <- NaiveDateTime.to_date(local) == date do
+      local_to_utc(shop, local, offset)
+    else
+      _ -> {:error, :invalid_local_time}
+    end
+  end
+
+  defp unchanged_day?([], :off), do: true
+
+  defp unchanged_day?([shift], %{starts_at: start, ends_at: finish}),
+    do: shift.starts_at == start and shift.ends_at == finish
+
+  defp unchanged_day?(_, _), do: false
+
+  defp apply_day(credential, _, shifts, :off) do
+    Enum.reduce_while(shifts, :ok, fn shift, :ok ->
+      case cancel_shift(credential, shift) do
+        {:ok, _} -> {:cont, :ok}
+        error -> {:halt, error}
+      end
+    end)
+  end
+
+  defp apply_day(credential, assignment, [], attrs),
+    do: shift_result(create_shift(credential, assignment, attrs))
+
+  defp apply_day(credential, _, [shift], attrs),
+    do: shift_result(reschedule_shift(credential, shift, attrs))
+
+  defp apply_day(_, _, _, _), do: {:error, :split_shift}
+
+  defp shift_result({:ok, _}), do: :ok
+  defp shift_result(error), do: error
+
   @doc "Convert an explicit shop-local wall time AND chosen UTC offset; reject gaps/incorrect offsets."
   def local_to_utc(%Shop{id: id}, %NaiveDateTime{microsecond: {0, _}} = local, offset)
       when is_integer(id) and is_integer(offset) and offset in -50400..50400 do
@@ -360,7 +485,7 @@ defmodule SchedulerApi.Employment.WorkSchedules do
         from e in EmploymentRecord,
           where: e.id == ^ref.employment_id,
           lock: "FOR UPDATE",
-          select: struct(e, [:id, :status, :starts_on, :ends_on])
+          select: struct(e, [:id, :classification, :status, :starts_on, :ends_on])
       )
 
     a = Repo.one(from a in ShopAssignment, where: a.id == ^ref.assignment_id, lock: "FOR SHARE")

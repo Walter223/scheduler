@@ -46,6 +46,18 @@ defmodule SchedulerApi.Employment.SchedulingHTTP do
   defp invoke(:shift_detailers, s, _, shop, _, _, opts),
     do: WorkSchedules.list_shift_detailers(s.user, shop, opts)
 
+  defp invoke(:save_week, _, credential, shop, _, body, _) do
+    with {:ok, assignment} <- id(body["assignment_id"]),
+         {:ok, week} <- date(body["week"]),
+         1 <- Date.day_of_week(week),
+         days when is_list(days) and length(days) in 1..7 <- body["days"],
+         {:ok, edits} <- week_edits(days, week) do
+      WorkSchedules.save_week(credential, shop, assignment, edits)
+    else
+      _ -> {:error, :invalid_input}
+    end
+  end
+
   defp invoke(:employee_shifts, s, _, shop, path, _, opts) do
     with {:ok, e} <- period(shop, path),
          true <-
@@ -163,6 +175,7 @@ defmodule SchedulerApi.Employment.SchedulingHTTP do
   end
 
   defp fields(:create_shift), do: ~w(employee_id period_id assignment_id starts_at ends_at)
+  defp fields(:save_week), do: ~w(assignment_id week days)
   defp fields(:add), do: ~w(employee_id period_id assignment_id)
   defp fields(:reschedule_shift), do: ~w(starts_at ends_at)
   defp fields(_), do: []
@@ -223,4 +236,43 @@ defmodule SchedulerApi.Employment.SchedulingHTTP do
   end
 
   defp id(_), do: {:error, :invalid_input}
+
+  defp date(value) when is_binary(value) and byte_size(value) == 10 do
+    with {:ok, %Date{year: year} = date} when year in 1..9998 <- Date.from_iso8601(value),
+         do: {:ok, date}
+  end
+
+  defp date(_), do: {:error, :invalid_input}
+
+  defp week_edits(rows, week) do
+    allowed = Enum.map(0..6, &Date.add(week, &1))
+
+    result =
+      Enum.reduce_while(rows, %{}, fn row, edits ->
+        with %{"date" => day, "expected" => ids} <- row,
+             :ok <- payload(row, ~w(date expected starts_at ends_at)),
+             {:ok, day} <- date(day),
+             true <- day in allowed and not Map.has_key?(edits, day),
+             true <-
+               is_list(ids) and length(ids) <= 100 and Enum.all?(ids, &match?({:ok, _}, id(&1))),
+             {:ok, hours} <- week_hours(row) do
+          {:cont, Map.put(edits, day, %{date: day, expected: Enum.sort(ids), hours: hours})}
+        else
+          _ -> {:halt, {:error, :invalid_input}}
+        end
+      end)
+
+    if is_map(result),
+      do: {:ok, result |> Map.values() |> Enum.sort_by(& &1.date, Date)},
+      else: result
+  end
+
+  defp week_hours(%{"starts_at" => nil, "ends_at" => nil}), do: {:ok, :off}
+
+  defp week_hours(%{"starts_at" => first, "ends_at" => last})
+       when is_binary(first) and byte_size(first) <= 40 and is_binary(last) and
+              byte_size(last) <= 40,
+       do: {:ok, {first, last}}
+
+  defp week_hours(_), do: {:error, :invalid_input}
 end

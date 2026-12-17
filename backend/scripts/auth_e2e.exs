@@ -409,6 +409,9 @@ case command do
   "ops1_prepare_shift" ->
     SchedulerApi.QAE2E.prepare_shift(fixture)
 
+  "ops2_prepare_week" ->
+    SchedulerApi.QAE2E.prepare_shift(fixture, true)
+
   "verify" ->
     subjects = Enum.map(fixture["users"], & &1["subject"])
     users = Repo.all(from u in User, where: u.keycloak_subject in ^subjects)

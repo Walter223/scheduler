@@ -1,36 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
+import WeeklyRoster from './WeeklyRoster'
 import { shopDate, shopDayBounds, shopInstant } from './staffScheduleTime'
 
-type Detailer = { employee_id: number; period_id: number; assignment_id: number; first_name: string; last_name: string; starts_on: string; ends_on: string | null }
-type Shift = { id: number; first_name: string; last_name: string; starts_at: string; ends_at: string; status: string }
-type Page = { shifts: Shift[]; next_cursor: string | null }
+import { ScheduleError, readSchedule } from './scheduleApi'
+import type { Detailer, ShiftPage } from './scheduleApi'
+
 type Errors = { detailer?: string; start?: string; end?: string; save?: string }
 
-class ScheduleError extends Error {
-  readonly status: number
-  readonly code?: string
-
-  constructor(status: number, code?: string) {
-    super(code)
-    this.status = status
-    this.code = code
-  }
-}
-
-async function read<T>(path: string, signal: AbortSignal): Promise<T> {
-  const response = await fetch(path, { signal, cache: 'no-store' })
-  if (!response.ok) throw new ScheduleError(response.status)
-  return (await response.json() as { data: T }).data
-}
-
-export default function StaffSchedules({ businessId, shop, selectedDate, onDate }: {
+function DailyShifts({ businessId, shop, selectedDate, onDate }: {
   businessId: number; shop: { id: number; name: string; timezone: string }; selectedDate: string; onDate: (date: string) => void
 }) {
   const { timezone } = shop
   const date = selectedDate || shopDate(new Date(), timezone)
   const base = `/api/admin/businesses/${businessId}/shops/${shop.id}`
-  const [page, setPage] = useState<Page | null>(null)
+  const [page, setPage] = useState<ShiftPage | null>(null)
   const [detailers, setDetailers] = useState<Detailer[]>([])
   const [cursor, setCursor] = useState('')
   const [revision, setRevision] = useState(0)
@@ -62,7 +46,7 @@ export default function StaffSchedules({ businessId, shop, selectedDate, onDate 
       try {
         const [from, until] = shopDayBounds(date, timezone)
         const params = new URLSearchParams({ from, until, limit: '50', ...(cursor ? { cursor } : {}) })
-        const result = await read<Page>(`${base}/shifts?${params}`, signal)
+        const result = await readSchedule<ShiftPage>(`${base}/shifts?${params}`, signal)
         if (!signal.aborted) setPage(result)
       } catch (error) {
         if (signal.aborted) return
@@ -88,7 +72,7 @@ export default function StaffSchedules({ businessId, shop, selectedDate, onDate 
         do {
           const query = next ? '?cursor=' + encodeURIComponent(next) : ''
           const result: { detailers: Detailer[]; next_cursor: string | null } =
-            await read(`${base}/shift-detailers${query}`, abort.signal)
+            await readSchedule(`${base}/shift-detailers${query}`, abort.signal)
           if (result.next_cursor && result.next_cursor === next) throw new Error('Invalid cursor')
           all.push(...result.detailers)
           next = result.next_cursor
@@ -213,4 +197,15 @@ export default function StaffSchedules({ businessId, shop, selectedDate, onDate 
       </nav>}
     </>}
   </section>
+}
+
+export default function StaffSchedules(props: Parameters<typeof DailyShifts>[0]) {
+  const [weekly, setWeekly] = useState(false)
+  return <>
+    <nav aria-label="Staff schedule views" className="crew-member-actions">
+      <button className="secondary-button" aria-pressed={!weekly} onClick={() => { if (!weekly || window.dispatchEvent(new Event('magnum:leave-week', { cancelable: true }))) setWeekly(false) }}>Day shifts</button>
+      <button className="secondary-button" aria-pressed={weekly} onClick={() => setWeekly(true)}>Weekly roster</button>
+    </nav>
+    {weekly ? <WeeklyRoster {...props} /> : <DailyShifts {...props} />}
+  </>
 }
