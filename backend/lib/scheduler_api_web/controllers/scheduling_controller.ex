@@ -56,8 +56,14 @@ defmodule SchedulerApiWeb.SchedulingController do
         conn |> put_status(503) |> json(%{error: "operation_unavailable"})
 
       {:error, {:week_day, date, reason}} ->
-        status = if reason == :invalid_input, do: 422, else: 409
-        conn |> put_status(status) |> json(%{error: Atom.to_string(reason), date: date})
+        {status, code} =
+          case reason do
+            :persistence_failed -> {503, "operation_unavailable"}
+            :invalid_input -> {422, "invalid_input"}
+            _ -> {409, Atom.to_string(reason)}
+          end
+
+        conn |> put_status(status) |> json(%{error: code, date: date})
 
       {:error, e}
       when e in [

@@ -29,6 +29,7 @@ export function shopDayBounds(date: string, zone: string) {
 export function shopInstant(date: string, time: string, zone: string) {
   const text = `${date}T${time}:00`
   const guess = Date.parse(text + 'Z')
+  if (!Number.isFinite(guess)) return null
   const formatter = new Intl.DateTimeFormat('en-CA', {
     timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit',
     hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',

@@ -3,7 +3,7 @@ import { expect, test } from '../ci/test'
 import { AdminPage } from '../test-support/page-objects/AdminPage'
 import { authFixturePath, readAuthUsers, runAuthFixture } from '../test-support/utils/auth-fixtures'
 
-test('copy a weekly roster draft, review and save it, and staff the covered appointment', async ({ page }) => {
+test('autosave copied roster hours and Off, then staff the covered appointment', async ({ page }) => {
   runAuthFixture('ops2_prepare_week')
   const fixture = JSON.parse(readFileSync(authFixturePath() + '.ops-week', 'utf8'))
   const { business_id, shop_id, appointment_id, date, status, starts_at, ends_at } = fixture
@@ -22,16 +22,6 @@ test('copy a weekly roster draft, review and save it, and staff the covered appo
   await roster.getByRole('combobox', { name: 'Roster Detailer' }).selectOption({ label: 'Weekly Fixture' })
   const sunday = roster.getByRole('group', { name: /^Sun,/ })
   await expect(sunday.getByText('No saved shift')).toBeVisible()
-  await sunday.getByRole('button', { name: 'Off', exact: true }).click()
-  await roster.getByRole('button', { name: 'Copy previous week' }).click()
-  await expect(roster.getByText(/1 day\(s\) copied/)).toBeVisible()
-  await expect(sunday.getByText('Off · draft')).toBeVisible()
-  for (const width of [1440, 390]) {
-    await page.setViewportSize({ width, height: 900 })
-    expect(await roster.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true)
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  }
-
   const shop = `/api/admin/businesses/${business_id}/shops/${shop_id}`
   async function shifts() {
     const result = await page.request.get(`${shop}/shifts`, { params: { from: starts_at, until: ends_at } })
@@ -39,12 +29,27 @@ test('copy a weekly roster draft, review and save it, and staff the covered appo
     return (await result.json()).data.shifts
   }
   expect(await shifts()).toEqual([])
-  await roster.getByRole('button', { name: 'Review week' }).click()
-  await expect(roster.getByRole('region', { name: 'Review roster changes' })).toContainText('Add 11:00–12:30')
-  await roster.getByRole('button', { name: 'Save week' }).click()
-  await expect(roster.getByText('Weekly roster saved.')).toBeVisible()
+  await sunday.getByRole('button', { name: 'Off', exact: true }).click()
+  await expect(roster.getByText('Saved', { exact: true })).toBeVisible()
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    expect(await roster.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
+  const copied = page.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith('/shifts/week'))
+  await roster.getByRole('button', { name: 'Copy previous week' }).click()
+  await expect(roster.getByText(/1 day\(s\) copied/)).toBeVisible()
+  expect((await copied).status()).toBe(200)
+  await expect(roster.getByText('Saved', { exact: true })).toBeVisible()
   expect(await shifts()).toMatchObject([{ first_name: 'Weekly', starts_at, ends_at }])
   await expect(sunday.getByText('No saved shift')).toBeVisible()
+
+  const shiftDay = roster.getByRole('group').filter({ has: page.getByLabel(/ end$/) })
+  await shiftDay.getByLabel(/ end$/).fill('13:00')
+  await expect(roster.getByText('Saved', { exact: true })).toBeVisible()
+  const updated = await shifts()
+  expect(updated.filter((shift: { status: string }) => shift.status === 'active')).toHaveLength(1)
+  expect(updated.find((shift: { status: string }) => shift.status === 'active').starts_at).toBe(starts_at)
 
   await page.getByRole('button', { name: 'Return to calendar' }).click()
   await appointment.click()
