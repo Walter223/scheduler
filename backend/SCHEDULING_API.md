@@ -74,12 +74,17 @@ offset, or both null for Off). The server validates the offset against the
 shop timezone and applies the entire edit in one transaction. A stale or
 blocked day returns its date and leaves the week's shifts unchanged. Exact
 retries that already match the saved hours succeed without inserting new
-shifts. An empty Off day creates no row.
+shifts. An empty Off day creates no row. Success includes the active shifts
+for each submitted day as committed in the transaction, so the next
+autosave can use those exact IDs for stale-write checks.
 
-Copy previous week only updates the draft. It preserves existing hours and
+Valid hours and Off autosave after a short pause. The editor keeps changes
+made during a save and writes them afterward. Failed saves keep the local
+edits. Retry replays the same batch when the outcome could not be confirmed.
+Copy previous week fills empty days before autosave. It preserves existing hours and
 edits, and reports split, overnight, assignment and clock-change exceptions.
 Untouched shifts are never rewritten. Off can cancel all shifts on an
-explicitly edited day after review, subject to the existing assigned-job guard.
+explicitly edited day, subject to the existing assigned-job guard.
 Overnight shifts are displayed and left intact by the weekly editor.
 
 Status codes: 201 for shift/member creation, otherwise 200 success; 401 invalid

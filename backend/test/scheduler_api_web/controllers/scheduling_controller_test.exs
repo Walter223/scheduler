@@ -292,8 +292,11 @@ defmodule SchedulerApiWeb.SchedulingControllerTest do
     assert original_id == c.shift.id
 
     successful = input.([row.(first, []), row.(second, [])])
-    assert json_response(req(t, :post, url, successful), 200)["data"]["saved"]
-    assert json_response(req(t, :post, url, successful), 200)["data"]["saved"]
+
+    assert %{"saved" => true, "days" => committed} =
+             json_response(req(t, :post, url, successful), 200)["data"]
+
+    assert json_response(req(t, :post, url, successful), 200)["data"]["days"] == committed
     shifts = json_response(req(t, :get, shop(c) <> "/shifts"), 200)["data"]["shifts"]
     assert length(shifts) == 3
     cancelled = Enum.find(shifts, &(&1["starts_at"] == utc(row.(first, []).starts_at)))
@@ -305,6 +308,80 @@ defmodule SchedulerApiWeb.SchedulingControllerTest do
     assert json_response(req(t, :post, team(c), attrs(c)), 201)
     off = %{date: booking_day, expected: [c.shift.id], starts_at: nil, ends_at: nil}
     assert %{"error" => "assigned_jobs"} = json_response(req(t, :post, url, input.([off])), 409)
+    assert Repo.get!(SchedulerApi.Employment.WorkShift, c.shift.id).status == :active
+  end
+
+  test "weekly persistence failure returns a safe 503 and rolls back earlier days", c do
+    Repo.query!("""
+    ALTER TABLE work_shift_audit_events ADD CONSTRAINT test_week_audit_failure
+    CHECK (business_id <> #{c.business.id} OR action <> 'cancel') NOT VALID
+    """)
+
+    %{rows: [[week, day]]} =
+      Repo.query!(
+        "SELECT date_trunc('week', local_time)::date, local_time::date FROM (SELECT $1::timestamptz AT TIME ZONE 'America/Denver' AS local_time) t",
+        [c.shift.starts_at]
+      )
+
+    # Cancel one shift on a later day after another day has been processed.
+    first = Date.add(week, if(day == week, do: 1, else: 0))
+    last = Enum.max([first, day], Date)
+    earlier = Enum.min([first, day], Date)
+
+    other =
+      if day == last do
+        c.shift
+      else
+        %{rows: [[start]]} =
+          Repo.query!("SELECT ($1::date + time '09:00') AT TIME ZONE 'America/Denver'", [last])
+
+        {:ok, shift} =
+          SchedulerApi.Employment.WorkSchedules.create_shift(c.credential, c.assignment, %{
+            starts_at: DateTime.truncate(start, :second),
+            ends_at: start |> DateTime.add(3600) |> DateTime.truncate(:second)
+          })
+
+        shift
+      end
+
+    %{rows: [[offset]]} =
+      Repo.query!(
+        "SELECT extract(epoch from (($1::date + time '06:00') AT TIME ZONE 'America/Denver') - (($1::date + time '06:00') AT TIME ZONE 'UTC'))::integer",
+        [earlier]
+      )
+
+    prefix = Date.to_iso8601(earlier)
+    zone = "-0#{div(offset, 3600)}:00"
+    before_count = Repo.aggregate(SchedulerApi.Employment.WorkShift, :count)
+
+    day_edit =
+      if earlier == day do
+        %{
+          date: day,
+          expected: [c.shift.id],
+          starts_at: prefix <> "T06:00:00" <> zone,
+          ends_at: prefix <> "T08:00:00" <> zone
+        }
+      else
+        %{
+          date: earlier,
+          expected: [],
+          starts_at: prefix <> "T06:00:00" <> zone,
+          ends_at: prefix <> "T08:00:00" <> zone
+        }
+      end
+
+    payload = %{
+      week: week,
+      assignment_id: c.assignment.id,
+      days: [day_edit, %{date: last, expected: [other.id], starts_at: nil, ends_at: nil}]
+    }
+
+    assert %{"error" => "operation_unavailable", "date" => date} =
+             json_response(req(token(c.owner), :post, shop(c) <> "/shifts/week", payload), 503)
+
+    assert date == Date.to_iso8601(last)
+    assert Repo.aggregate(SchedulerApi.Employment.WorkShift, :count) == before_count
     assert Repo.get!(SchedulerApi.Employment.WorkShift, c.shift.id).status == :active
   end
 

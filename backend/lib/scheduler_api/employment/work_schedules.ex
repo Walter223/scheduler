@@ -1,6 +1,7 @@
 defmodule SchedulerApi.Employment.WorkSchedules do
   @moduledoc "Audited employee work shifts, independent of appointment capacity/availability."
   import Ecto.Query
+  require Logger
   alias SchedulerApi.{Accounts, Authorization, Repo}
   alias SchedulerApi.Accounts.{SessionCredential, User, WebSession}
   alias SchedulerApi.Authorization.RoleManagement
@@ -49,15 +50,23 @@ defmodule SchedulerApi.Employment.WorkSchedules do
           unless target && target.employment.classification == :detailer,
             do: Repo.rollback(:ineligible_assignment)
 
-          Enum.each(days, &save_day(credential, target, &1))
-          %{saved: true}
+          %{saved: true, days: Enum.map(days, &save_day(credential, target, &1))}
 
         _ ->
           Repo.rollback(:forbidden)
       end
     end)
+    |> case do
+      {:error, {:week_day, _, :persistence_failed}} = error ->
+        Logger.warning("Weekly shift save rolled back during a shift mutation")
+        error
+
+      result ->
+        result
+    end
   rescue
-    _ in [Postgrex.Error, Ecto.ConstraintError, DBConnection.ConnectionError] ->
+    error in [Postgrex.Error, Ecto.ConstraintError, DBConnection.ConnectionError] ->
+      Logger.warning("Weekly shift save failed", error_type: error.__struct__)
       {:error, :persistence_failed}
   end
 
@@ -69,15 +78,14 @@ defmodule SchedulerApi.Employment.WorkSchedules do
         log: false
       )
 
-    shifts =
-      Repo.all(
-        from w in WorkShift,
-          where:
-            w.assignment_id == ^target.assignment_id and w.status == :active and
-              w.starts_at < ^last and w.ends_at > ^first,
-          order_by: w.id,
-          lock: "FOR UPDATE"
-      )
+    day_shifts =
+      from w in WorkShift,
+        where:
+          w.assignment_id == ^target.assignment_id and w.status == :active and
+            w.starts_at < ^last and w.ends_at > ^first,
+        order_by: w.id
+
+    shifts = Repo.all(from w in day_shifts, lock: "FOR UPDATE")
 
     fail = fn reason -> Repo.rollback({:week_day, date, reason}) end
 
@@ -115,6 +123,10 @@ defmodule SchedulerApi.Employment.WorkSchedules do
           {:error, reason} -> fail.(reason)
         end
     end
+
+    # Return the committed day's IDs for the next serialized edit. A separate
+    # refresh could pick up another manager's edit and silently adopt its IDs.
+    %{date: date, shifts: Repo.all(project(day_shifts))}
   end
 
   defp local_instant(text, date, shop) do

@@ -1,13 +1,18 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { readSchedule, ScheduleError } from './scheduleApi'
 import type { Detailer, Shift, ShiftPage } from './scheduleApi'
 import { addShopDays, shopClock, shopDate, shopDayBounds, shopOffsetInstant, weekStart } from './staffScheduleTime'
 
 type Hours = { start: string; end: string }
 type Edits = Record<string, Hours | null>
+type DayChange = { date: string; expected: number[]; starts_at: string | null; ends_at: string | null }
+type Batch = { days: DayChange[]; edits: Edits; person: Detailer }
+type SaveFailure = { message: string; uncertain?: Batch; stale?: boolean }
+type SavedDay = { date: string; shifts: Omit<Shift, 'first_name' | 'last_name'>[] }
+const saveDelay = 650
 const activeOn = (person: Detailer, date: string) => person.starts_on <= date && (!person.ends_on || person.ends_on >= date)
 const errors: Record<string, string> = {
-  stale_schedule: 'Saved shifts changed since you opened this week. Reload it before editing again.',
+  stale_schedule: 'Saved shifts changed. Load current shifts, check your edits, then retry.',
   assigned_jobs: 'This shift covers assigned jobs. Remove those crew assignments first.',
   overlap: 'The hours overlap another shift for this Detailer.',
   ineligible_assignment: 'The shop assignment is no longer eligible for these hours.',
@@ -41,18 +46,23 @@ export default function WeeklyRoster({ businessId, shop, selectedDate, onDate }:
   const [choice, setChoice] = useState('')
   const [loaded, setLoaded] = useState<{ week: string; shifts: Shift[]; detailers: Detailer[] } | null>(null)
   const [edits, setEdits] = useState<Edits>({})
-  const [review, setReview] = useState(false)
-  const [busy, setBusy] = useState(false)
+  const [opened, setOpened] = useState<string[]>([])
+  const [copying, setCopying] = useState(false)
+  const [batch, setBatch] = useState<Batch | null>(null)
+  const [saveFailure, setSaveFailure] = useState<SaveFailure | null>(null)
+  const [saved, setSaved] = useState(false)
   const [reload, setReload] = useState(0)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [denied, setDenied] = useState(false)
   const operation = useRef<AbortController | null>(null)
   const dirty = Object.keys(edits).length > 0
+  const pending = dirty || copying || !!batch
+  const [navigationBlocked, setNavigationBlocked] = useState(false)
   const data = loaded?.week === week ? loaded : null
   const people = data?.detailers.filter(person => dates.some(date => activeOn(person, date))) ?? []
-  const person = people.find(item => String(item.assignment_id) === choice) ?? people[0]
-  const name = person ? `${person.first_name} ${person.last_name}` : ''
+  const selected = people.find(item => String(item.assignment_id) === choice)
+  const person = selected ?? (dirty && choice ? undefined : people[0])
   const dayName = (date: string) => new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(date + 'T12:00:00Z'))
 
   async function shiftsFor(first: string, signal: AbortSignal) {
@@ -82,10 +92,11 @@ export default function WeeklyRoster({ businessId, shop, selectedDate, onDate }:
   }, [base, week, timezone, reload])
 
   useEffect(() => {
-    if (!dirty && !busy) return
+    if (!pending) return
     const beforeUnload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = '' }
     const preventLeaving = (event: Event) => {
-      if (busy || !window.confirm('Discard unsaved roster changes?')) event.preventDefault()
+      event.preventDefault()
+      setNavigationBlocked(true)
     }
     window.addEventListener('beforeunload', beforeUnload)
     window.addEventListener('magnum:leave-week', preventLeaving)
@@ -93,35 +104,34 @@ export default function WeeklyRoster({ businessId, shop, selectedDate, onDate }:
       window.removeEventListener('beforeunload', beforeUnload)
       window.removeEventListener('magnum:leave-week', preventLeaving)
     }
-  }, [busy, dirty])
+  }, [pending])
 
   function fail(issue: unknown, fallback: string) {
     if (issue instanceof ScheduleError && [401, 403].includes(issue.status)) {
       setLoaded(null)
       setEdits({})
+      setBatch(null)
+      setSaveFailure(null)
       setDenied(true)
       setError('Schedule access is unavailable. Sign in again or refresh access.')
     } else setError(fallback)
   }
 
-  function resetDraft() {
-    setEdits({})
-    setReview(false)
+  function changeContext(change: () => void) {
+    if (pending) { setNavigationBlocked(true); return }
+    setOpened([])
     setError('')
     setNotice('')
-  }
-
-  function changeContext(change: () => void) {
-    if (dirty && !window.confirm('Discard unsaved roster changes?')) return
-    resetDraft()
+    setSaved(false)
+    setNavigationBlocked(false)
     change()
   }
 
-  function dayShifts(shifts: Shift[], date: string) {
+  const dayShifts = useCallback((shifts: Shift[], date: string, assignmentId: number) => {
     const [from, until] = shopDayBounds(date, timezone)
-    return shifts.filter(shift => shift.status === 'active' && shift.assignment_id === person?.assignment_id &&
+    return shifts.filter(shift => shift.status === 'active' && shift.assignment_id === assignmentId &&
       Date.parse(shift.starts_at) < Date.parse(until) && Date.parse(shift.ends_at) > Date.parse(from))
-  }
+  }, [timezone])
 
   function overnight(shift: Shift) {
     return shopDate(new Date(shift.starts_at), timezone) !== shopDate(new Date(shift.ends_at), timezone)
@@ -134,10 +144,10 @@ export default function WeeklyRoster({ businessId, shop, selectedDate, onDate }:
   }
 
   async function copyPrevious() {
-    if (!data || !person || operation.current) return
+    if (!data || !person || copying || batch || saveFailure) return
     const abort = new AbortController()
     operation.current = abort
-    setBusy(true)
+    setCopying(true)
     setError('')
     setNotice('')
     try {
@@ -146,9 +156,9 @@ export default function WeeklyRoster({ businessId, shop, selectedDate, onDate }:
       const next = { ...edits }
       const skipped: string[] = []
       for (const date of dates) {
-        const source = dayShifts(previous, addShopDays(date, -7))
+        const source = dayShifts(previous, addShopDays(date, -7), person.assignment_id)
         if (!source.length) continue
-        if (date in next || dayShifts(data.shifts, date).length) {
+        if (date in next || dayShifts(data.shifts, date, person.assignment_id).length) {
           skipped.push(`${dayName(date)} already has hours or a draft`)
         } else if (!activeOn(person, date) || source.length !== 1 || overnight(source[0])) {
           skipped.push(`${dayName(date)} has no effective assignment or has split/overnight source hours`)
@@ -160,129 +170,181 @@ export default function WeeklyRoster({ businessId, shop, selectedDate, onDate }:
         }
       }
       const count = Object.keys(next).length - Object.keys(edits).length
+      setChoice(String(person.assignment_id))
       setEdits(next)
-      setNotice(`${count} day(s) copied into the draft.${skipped.length ? ' Skipped: ' + skipped.join('; ') + '.' : ''}`)
+      setOpened(current => [...new Set([...current, ...Object.keys(next).filter(date => next[date])])])
+      setNotice(`${count} day(s) copied. You can edit the copied hours.${skipped.length ? ' Skipped: ' + skipped.join('; ') + '.' : ''}`)
     } catch (issue) {
       if (!abort.signal.aborted) fail(issue, 'Could not load the previous week.')
     } finally {
       operation.current = null
-      if (!abort.signal.aborted) setBusy(false)
+      if (!abort.signal.aborted) setCopying(false)
     }
   }
 
-  async function save() {
-    if (!data || !person || operation.current) return
-    const days = []
+  useEffect(() => {
+    if (!data || !person || copying || batch || saveFailure || denied) return
+    const valid: Edits = {}
+    const days: DayChange[] = []
     for (const [date, hours] of Object.entries(edits)) {
-      const start = hours && hours.start && shopOffsetInstant(date, hours.start, timezone)
-      const end = hours && hours.end && shopOffsetInstant(date, hours.end, timezone)
-      if (hours && (!start || !end || Date.parse(start) >= Date.parse(end))) {
-        setError(`${name} · ${dayName(date)}: Enter valid start and end times, with the end after the start.`)
-        return
-      }
-      days.push({ date, expected: dayShifts(data.shifts, date).map(shift => shift.id), starts_at: start, ends_at: end })
-    }
-
-    const abort = new AbortController()
-    operation.current = abort
-    const { signal } = abort
-    setBusy(true)
-    setError('')
-    setNotice('')
-    try {
-      const session = await fetch('/api/me', { signal, cache: 'no-store' })
-      if (!session.ok) throw new ScheduleError(session.status)
-      const { csrf_token, authenticated } = await session.json()
-      if (!authenticated || typeof csrf_token !== 'string') throw new ScheduleError(401)
-      const response = await fetch(`${base}/shifts/week`, {
-        method: 'POST', signal,
-        headers: { 'content-type': 'application/json', 'x-csrf-token': csrf_token },
-        body: JSON.stringify({ week, assignment_id: person.assignment_id, days }),
+      const start = hours ? shopOffsetInstant(date, hours.start, timezone) : null
+      const end = hours ? shopOffsetInstant(date, hours.end, timezone) : null
+      if (hours && (!start || !end || Date.parse(start) >= Date.parse(end))) continue
+      valid[date] = hours
+      days.push({
+        date, expected: dayShifts(data.shifts, date, person.assignment_id).map(shift => shift.id),
+        starts_at: start, ends_at: end,
       })
-      if (signal.aborted) return
-      if ([401, 403].includes(response.status)) throw new ScheduleError(response.status)
-      if (!response.ok) {
-        const result = await response.json().catch(() => ({}))
-        if (!signal.aborted) setError(`${name}${typeof result.date === 'string' ? ' · ' + dayName(result.date) : ''}: ${errors[result.error] ?? 'Could not save the week. Your draft is still here.'}`)
-        return
-      }
-      setEdits({})
-      setReview(false)
-      setLoaded(null)
-      setNotice('Weekly roster saved.')
-      setReload(value => value + 1)
-    } catch (issue) {
-      if (!signal.aborted) fail(issue, 'The save could not be confirmed. Retry the same draft or reload the week to check.')
-    } finally {
-      operation.current = null
-      if (!signal.aborted) setBusy(false)
     }
+    if (!days.length) return
+    const timer = window.setTimeout(() => setBatch({ days, edits: valid, person }), saveDelay)
+    return () => window.clearTimeout(timer)
+  }, [data, person, copying, batch, saveFailure, denied, edits, timezone, dayShifts])
+
+  useEffect(() => {
+    if (!batch) return
+    const submitted = batch
+    const abort = new AbortController()
+    const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(15000)])
+    const { days, person, edits: sentEdits } = submitted
+    async function save() {
+      try {
+        const session = await fetch('/api/me', { signal, cache: 'no-store' })
+        if (!session.ok) throw new ScheduleError(session.status)
+        const { csrf_token, authenticated } = await session.json()
+        if (!authenticated || typeof csrf_token !== 'string') throw new ScheduleError(401)
+        const response = await fetch(`${base}/shifts/week`, {
+          method: 'POST', signal,
+          headers: { 'content-type': 'application/json', 'x-csrf-token': csrf_token },
+          body: JSON.stringify({ week, assignment_id: person.assignment_id, days }),
+        })
+        if (abort.signal.aborted) return
+        if ([401, 403].includes(response.status)) throw new ScheduleError(response.status)
+        const result = await response.json()
+        if (abort.signal.aborted) return
+        if (!response.ok) {
+          const message = `${person.first_name} ${person.last_name}${typeof result.date === 'string' ? ' · ' + dayName(result.date) : ''}: ${errors[result.error] ?? 'Could not confirm the save. Retry to check.'}`
+          setSaveFailure({ message, uncertain: response.status >= 500 ? submitted : undefined, stale: result.error === 'stale_schedule' })
+          return
+        }
+
+        const updated: SavedDay[] = result.data?.days
+        if (!Array.isArray(updated) || updated.length !== days.length ||
+            days.some(day => !updated.some(item => item.date === day.date && Array.isArray(item.shifts)))) throw new Error('Missing save result')
+
+        setLoaded(current => {
+          if (!current || current.week !== week) return current
+          const replaced = new Set(updated.flatMap(day => dayShifts(current.shifts, day.date, person.assignment_id).map(shift => shift.id)))
+          const shifts = updated.flatMap(day => day.shifts.map(shift => ({
+            ...shift, first_name: person.first_name, last_name: person.last_name,
+          })))
+          return { ...current, shifts: [...current.shifts.filter(shift => !replaced.has(shift.id)), ...shifts] }
+        })
+        setEdits(current => Object.fromEntries(Object.entries(current).filter(([date, hours]) =>
+          !(date in sentEdits) || sentEdits[date] !== hours)))
+        setSaved(true)
+      } catch (issue) {
+        if (abort.signal.aborted) return
+        if (issue instanceof ScheduleError && [401, 403].includes(issue.status)) {
+          fail(issue, '')
+        } else setSaveFailure({ message: 'The save could not be confirmed. Retry to check the same changes safely.', uncertain: submitted })
+      } finally {
+        if (!abort.signal.aborted) setBatch(null)
+      }
+    }
+    void save()
+    return () => abort.abort()
+  }, [base, week, batch, dayShifts])
+
+  function retry() {
+    if (saveFailure?.uncertain) setBatch(saveFailure.uncertain)
+    setSaveFailure(null)
+  }
+
+  function changeHours(date: string, hours: Hours | null) {
+    if (person) setChoice(String(person.assignment_id))
+    setEdits(current => ({ ...current, [date]: hours }))
+    setSaved(false)
   }
 
   return <section aria-label="Weekly roster" className="weekly-roster">
     <p>{shop.name} · {timezone}</p>
     <nav aria-label="Roster weeks" className="crew-member-actions">
-      <button className="secondary-button" disabled={busy || denied} onClick={() => changeContext(() => onDate(addShopDays(week, -7)))}>Previous week</button>
+      <button className="secondary-button" disabled={denied} onClick={() => changeContext(() => onDate(addShopDays(week, -7)))}>Previous week</button>
       <strong>{dayName(week)} – {dayName(dates[6])}</strong>
-      <button className="secondary-button" disabled={busy || denied} onClick={() => changeContext(() => onDate(addShopDays(week, 7)))}>Next week</button>
+      <button className="secondary-button" disabled={denied} onClick={() => changeContext(() => onDate(addShopDays(week, 7)))}>Next week</button>
     </nav>
     {error && <p role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
+    {saveFailure && <div role="alert">{saveFailure.message} {saveFailure.stale
+      ? <button className="secondary-button" disabled={!data || !!error} onClick={() => { setLoaded(null); setError(''); setReload(value => value + 1); setSaveFailure({ message: 'Check your edits against the current shifts, then retry.' }) }}>Load current shifts</button>
+      : <button className="secondary-button" disabled={!data || !person || !!batch} onClick={retry}>Retry</button>}</div>}
+    {navigationBlocked && pending && <p role="status">{saveFailure
+      ? 'The roster is still open so you can retry your changes.'
+      : batch || copying ? 'Wait for the current roster changes to finish before switching.'
+        : 'Wait for autosave or complete any unfinished hours before switching.'}</p>}
     {denied ? null : !data ? <p role="status">{error ? 'Use Reload week to try again.' : 'Loading weekly roster…'}</p> : <>
-      {data.shifts.some(shift => shift.status === 'active') && <details>
-        <summary>All saved shifts this week</summary>
-        <ul className="crew-roster">{data.shifts.filter(shift => shift.status === 'active').map(shift =>
-          <li key={shift.id}><strong>{shift.first_name} {shift.last_name}</strong>
-            <span>{dayName(shopDate(new Date(shift.starts_at), timezone))} · {shopClock(shift.starts_at, timezone)}–{shopClock(shift.ends_at, timezone)}</span></li>)}</ul>
-      </details>}
-      <label>Roster Detailer<select value={person?.assignment_id ?? ''} disabled={busy || !people.length} onChange={e => {
+      {!person && dirty && <p role="alert">The selected Detailer is no longer eligible. <button className="secondary-button" disabled={!!batch} onClick={() => {
+        setEdits({})
+        setSaveFailure(null)
+        setOpened([])
+      }}>Discard unavailable edits</button></p>}
+      <label>Roster Detailer<select value={person?.assignment_id ?? ''} disabled={!people.length} onChange={e => {
         const value = e.target.value
         changeContext(() => setChoice(value))
       }}>{people.length ? people.map(item => <option key={item.assignment_id} value={item.assignment_id}>{item.first_name} {item.last_name}</option>) : <option value="">No eligible Detailers this week</option>}</select></label>
-      <p>Each save applies the selected Detailer’s edited days together. Blank days have no shift.</p>
+      <p>Valid hours and days marked Off save automatically. Blank days have no shift.</p>
       {person && <div className="crew-member-actions">
-        <button className="secondary-button" disabled={busy || review} onClick={() => void copyPrevious()}>Copy previous week</button>
-        <span role="status">{dirty ? `${Object.keys(edits).length} unsaved day(s)` : 'No unsaved changes'}</span>
+        <button className="secondary-button" disabled={copying || !!batch || !!saveFailure} onClick={() => void copyPrevious()}>Copy previous week</button>
+        <span role="status">{copying ? 'Copying…' : batch ? 'Saving…' : dirty ? 'Unsaved changes' : saved ? 'Saved' : 'No unsaved changes'}</span>
       </div>}
-      {person && !review && <ol className="roster-days">
+      {person && <ol className="roster-days">
         {dates.map(date => {
-          const shifts = dayShifts(data.shifts, date)
+          const shifts = dayShifts(data.shifts, date, person.assignment_id)
           const edit = edits[date]
           const complex = shifts.some(overnight)
           const label = dayName(date)
-          return <li key={date}><fieldset disabled={busy || !activeOn(person, date) || complex}>
+          const hours = edit ?? initialHours(shifts)
+          const editing = opened.includes(date) && edit !== null
+          const first = edit && shopOffsetInstant(date, edit.start, timezone)
+          const last = edit && shopOffsetInstant(date, edit.end, timezone)
+          const invalid = edit && (!first || !last || Date.parse(first) >= Date.parse(last))
+          return <li key={date}><fieldset disabled={copying || !activeOn(person, date) || complex}>
             <legend>{label}</legend>
             <p>{shifts.map(shift => `${shopClock(shift.starts_at, timezone)}–${shopClock(shift.ends_at, timezone)}`).join(', ') || 'No saved shift'}</p>
             {complex && <small>Overnight shift. View in Day shifts.</small>}
             {!activeOn(person, date) && <small>No effective assignment on this day.</small>}
-            {edit && <div className="shift-fields">
-              <label>Start<input type="time" aria-label={`${label} start`} value={edit.start} onChange={e => setEdits({ ...edits, [date]: { ...edit, start: e.target.value } })} /></label>
-              <label>End<input type="time" aria-label={`${label} end`} value={edit.end} onChange={e => setEdits({ ...edits, [date]: { ...edit, end: e.target.value } })} /></label>
+            {editing && <div className="shift-fields">
+              <label>Start<input type="time" aria-label={`${label} start`} value={hours.start} onChange={e => changeHours(date, { ...hours, start: e.target.value })} /></label>
+              <label>End<input type="time" aria-label={`${label} end`} value={hours.end} onChange={e => changeHours(date, { ...hours, end: e.target.value })} /></label>
             </div>}
-            {edit === null && <p>Off · draft</p>}
+            {invalid && <p>Enter valid start and end times, with the end after the start.</p>}
+            {edit === null && <p>Off · saving change</p>}
             <div className="crew-member-actions">
-              {shifts.length < 2 && !edit && <button type="button" className="secondary-button" onClick={() => setEdits({ ...edits, [date]: initialHours(shifts) })}>Set hours</button>}
-              {edit !== null && <button type="button" className="secondary-button" onClick={() => setEdits({ ...edits, [date]: null })}>Off</button>}
-              {date in edits && <button type="button" className="secondary-button" onClick={() => {
+              {shifts.length < 2 && !editing && <button type="button" className="secondary-button" onClick={() => {
+                setOpened(current => current.includes(date) ? current : [...current, date])
+                if (edit === null) changeHours(date, initialHours(shifts))
+              }}>Set hours</button>}
+              {edit !== null && <button type="button" className="secondary-button" onClick={() => {
+                setOpened(current => current.filter(day => day !== date))
+                changeHours(date, null)
+              }}>Off</button>}
+              {date in edits && !batch && !saveFailure?.uncertain && <button type="button" className="secondary-button" onClick={() => {
                 const next = { ...edits }
                 delete next[date]
                 setEdits(next)
+                if (!Object.keys(next).length) setSaveFailure(null)
               }}>Undo</button>}
             </div>
           </fieldset></li>
         })}
       </ol>}
-      {review ? <section aria-label="Review roster changes"><h3>Review changes for {name}</h3>
-        <ul>{Object.entries(edits).sort().map(([date, hours]) => {
-          const count = dayShifts(data.shifts, date).length
-          return <li key={date}>{dayName(date)} · {hours ? `${count ? 'Change to' : 'Add'} ${hours.start || '—'}–${hours.end || '—'}` : count ? `Cancel ${count} saved shift(s)` : 'Off'}</li>
-        })}</ul>
-        <div className="crew-member-actions">
-          <button className="secondary-button" disabled={busy} onClick={() => setReview(false)}>Back to editing</button>
-          <button className="admin-button" disabled={busy} onClick={() => void save()}>{busy ? 'Saving…' : 'Save week'}</button>
-        </div>
-      </section> : <button className="admin-button" disabled={!dirty || busy} onClick={() => { setError(''); setReview(true) }}>Review week</button>}
     </>}
-    {!denied && <button className="secondary-button" disabled={busy} onClick={() => changeContext(() => { setLoaded(null); setReload(value => value + 1) })}>Reload week</button>}
+    {!denied && <button className="secondary-button" disabled={!!batch || copying} onClick={() => {
+      if (!data && error) {
+        setError('')
+        setReload(value => value + 1)
+      } else changeContext(() => { setLoaded(null); setReload(value => value + 1) })
+    }}>Reload week</button>}
   </section>
 }
