@@ -7,8 +7,12 @@ defmodule SchedulerApi.QAE2E do
   alias SchedulerApi.Catalog.{Service, ServicePrice, VehicleSize}
   alias SchedulerApi.Appointments.{Appointment, JobAssignment, JobAssignmentAuditEvent}
 
+  @auth_databases ~w(scheduler_api_test_auth_e2e scheduler_api_test_auth_e2e_operations scheduler_api_test_auth_e2e_signup)
+
+  def auth_database?(database), do: Mix.env() == :test and database in @auth_databases
+
   def guard!(fixture) do
-    unless Mix.env() == :test and Repo.config()[:database] == "scheduler_api_test_auth_e2e" and
+    unless auth_database?(Repo.config()[:database]) and
              Regex.match?(~r/^magnum-bff-e2e-[0-9a-f]{32}$/, fixture["run_id"] || "") and
              fixture["issuer"] == "http://auth.magnum.test:8080/realms/" <> fixture["run_id"],
            do: raise("QA fixtures require an owned auth test run/database")

@@ -3,6 +3,17 @@ defmodule SchedulerApi.QAE2EGuardTest do
   Code.require_file("../../scripts/qa_e2e.exs", __DIR__)
   Code.require_file("../../scripts/api_e2e.exs", __DIR__)
 
+  test "only the full and pilot auth database names are allowed" do
+    for database <-
+          ~w(scheduler_api_test_auth_e2e scheduler_api_test_auth_e2e_operations scheduler_api_test_auth_e2e_signup) do
+      assert SchedulerApi.QAE2E.auth_database?(database)
+    end
+
+    for database <- ~w(scheduler_api_dev scheduler_api_test scheduler_api_test_auth_e2e_unknown) do
+      refute SchedulerApi.QAE2E.auth_database?(database)
+    end
+  end
+
   test "API fixture commands refuse the ordinary test database before any mutation" do
     run = Ecto.UUID.generate()
 
@@ -23,7 +34,7 @@ defmodule SchedulerApi.QAE2EGuardTest do
         "http://auth.magnum.test:8080/realms/magnum-bff-e2e-" <> String.duplicate("a", 32)
     }
 
-    assert SchedulerApi.Repo.config()[:database] != "scheduler_api_test_auth_e2e"
+    refute SchedulerApi.QAE2E.auth_database?(SchedulerApi.Repo.config()[:database])
 
     for operation <- [
           fn -> SchedulerApi.QAE2E.prepare_booking(fixture) end,

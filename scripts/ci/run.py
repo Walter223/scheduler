@@ -97,6 +97,7 @@ def main():
         if args.kind == 'browser':
             browser_report.unlink(missing_ok=True)
             (folder/'test-timings.json').unlink(missing_ok=True)
+            (folder/'auth-phases.json').unlink(missing_ok=True)
         process = subprocess.Popen(command, cwd=ROOT/args.cwd, env=env, text=True,
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
         try:
@@ -123,7 +124,7 @@ def main():
     except (OSError, ValueError, KeyError, TypeError, StopIteration):
         code = 1
         reason = 'command or required test report unavailable/invalid'
-    if code and args.suite in ('auth', 'nightly-authenticated'):
+    if code and args.suite in ('auth', 'auth-operations', 'auth-signup', 'nightly-authenticated'):
         for line in output.splitlines():
             marker, _, stage = line.partition(' ')
             if marker == 'MAGNUM_AUTH_SETUP_FAILED' and stage in AUTH_SETUP_FAILURES:

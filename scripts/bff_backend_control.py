@@ -6,8 +6,10 @@ from pathlib import Path
 import sys
 import time
 
+from auth_shards import PARTITIONS
+
 def main():
-    if os.environ.get('MIX_ENV') != 'test' or os.environ.get('MIX_TEST_PARTITION') != '_auth_e2e':
+    if os.environ.get('MIX_ENV') != 'test' or os.environ.get('MIX_TEST_PARTITION') not in PARTITIONS:
         raise ValueError('Isolated runner required')
     path = Path(os.environ['BFF_E2E_BACKEND_CONTROL'])
     fixture = Path(os.environ['BFF_E2E_FIXTURE'])

@@ -17,6 +17,7 @@ import urllib.request
 import uuid
 
 import auth
+import auth_shards
 
 
 def check_ports():
@@ -30,11 +31,23 @@ def check_ports():
 
 
 def run():
+    started = time.monotonic()
     parser = argparse.ArgumentParser()
-    parser.add_argument('--spec', action='append', default=[], help='Focused auth spec basename; full fixture outcome verification runs only for the complete suite')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--spec', action='append', default=[], help='Focused auth spec basename')
+    mode.add_argument('--shard', choices=auth_shards.SHARDS, help='Run a required PR shard with its persistence verifier')
     args = parser.parse_args()
     for name in args.spec:
         auth.require(Path(name).name == name and name.endswith('.spec.ts') and (auth.ROOT/'frontend/auth-e2e'/name).is_file(), 'Invalid focused auth spec')
+    filters = args.spec
+    partition = '_auth_e2e'
+    if args.shard:
+        report_dir = os.environ.get('MAGNUM_CI_REPORT_DIR')
+        auth.require(report_dir, 'Auth shards require the CI report wrapper')
+        folder = Path(report_dir)
+        expected = auth_shards.discover_shards()[args.shard]
+        filters = auth_shards.shard_filters(args.shard)
+        partition += f'_{args.shard}'
     checks = [
         ("port_check", check_ports),
         ("docker_ownership", auth.check_test_runtime),
@@ -61,7 +74,7 @@ def run():
         fixture = {"run_id": run_id, "issuer": "http://auth.magnum.test:8080/realms/" + run_id, "users": []}
         client_secret = secrets.token_urlsafe(48)
         path = Path(directory) / "fixtures.json"
-        env = {**os.environ, "MIX_ENV": "test", "MIX_TEST_PARTITION": "_auth_e2e",
+        env = {**os.environ, "MIX_ENV": "test", "MIX_TEST_PARTITION": partition,
                "MAGNUM_OIDC_ENABLED": "false", "BFF_E2E_FIXTURE": str(path),
                "MAGNUM_WEB_CLIENT_SECRET": client_secret, "BFF_E2E_CLIENT_ID": run_id,
                "MAGNUM_API_UPSTREAM": "http://127.0.0.1:4002", "PORT": "4002"}
@@ -179,13 +192,18 @@ def run():
                     control.with_suffix(".response").write_text(json.dumps(response))
             control_thread = threading.Thread(target=control_backend, daemon=True)
             control_thread.start()
-            result = subprocess.run(["npx", "playwright", "test", "--config", "playwright.auth.config.ts", *args.spec],
+            playwright_started = time.monotonic()
+            result = subprocess.run([*auth_shards.PLAYWRIGHT, *filters],
                                     cwd=auth.ROOT / "frontend", env=env)
+            playwright_finished = time.monotonic()
             auth.require(result.returncode == 0, "Real Keycloak browser suite failed")
             if set(args.spec) == {"zzzzz-registration.spec.ts", "zzzzzzz-company-golden.spec.ts"}:
                 mix("run", "--no-start", "scripts/auth_e2e.exs", "verify_signup_golden")
                 print("PASS: golden receipts, shops, memberships, grants, audits and unchanged original tenants")
-            if not args.spec:
+            if args.shard:
+                auth_shards.verify_execution(folder, expected)
+                mix("run", "--no-start", "scripts/auth_e2e.exs", f"verify_{args.shard}")
+            elif not args.spec:
                 mix("run", "--no-start", "scripts/auth_e2e.exs", "verify")
             else:
                 print("PASS: focused browser run; full-suite fixture outcome verification deferred to unfiltered test:auth")
@@ -234,6 +252,14 @@ def run():
                     auth.admin_write("delete", "realms/" + run_id)
                     auth.require(mail_cleanup.returncode == 0, "Owned registration mail cleanup failed")
             print("PASS: temporary Keycloak realm/identities/client and isolated account/session/login fixtures cleaned")
+
+    if args.shard:
+        phases = {
+            'setupSeconds': round(playwright_started - started, 1),
+            'playwrightSeconds': round(playwright_finished - playwright_started, 1),
+            'verificationAndCleanupSeconds': round(time.monotonic() - playwright_finished, 1),
+        }
+        (folder/'auth-phases.json').write_text(json.dumps(phases, indent=2))
 
 
 if __name__ == "__main__":
