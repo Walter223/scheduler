@@ -331,3 +331,19 @@
 .admin-shell .roster-days li, .admin-shell .roster-days fieldset { min-width: 0; }
 .admin-shell .roster-days fieldset { height: 100%; border: 1px solid var(--admin-border); border-radius: var(--admin-radius); }
 .admin-shell .roster-days .shift-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 6rem), 1fr)); }
+
+.admin-shell .roster-copy-dialog {
+  box-sizing: border-box;
+  width: min(28rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  padding: 1rem;
+  color: var(--admin-text);
+  background: var(--admin-surface);
+  border: 1px solid var(--admin-border);
+  border-radius: var(--admin-radius);
+}
+.admin-shell .roster-copy-dialog::backdrop { background: rgb(0 0 0 / 65%); }
+.admin-shell .roster-copy-dialog fieldset { min-width: 0; margin: 0 0 1rem; border: 1px solid var(--admin-border); }
+.admin-shell .roster-copy-dialog label { display: flex; align-items: center; gap: 10px; }
+.admin-shell .roster-copy-dialog input { flex: none; accent-color: var(--admin-accent); }

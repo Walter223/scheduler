@@ -51,6 +51,19 @@ test('autosave copied roster hours and Off, then staff the covered appointment',
   expect(updated.filter((shift: { status: string }) => shift.status === 'active')).toHaveLength(1)
   expect(updated.find((shift: { status: string }) => shift.status === 'active').starts_at).toBe(starts_at)
 
+  await shiftDay.getByRole('button', { name: 'Copy hours' }).click()
+  const picker = page.getByRole('dialog', { name: 'Copy hours' })
+  await expect(picker.getByRole('checkbox', { name: /Sun.*Marked Off/ })).toBeDisabled()
+  expect(await picker.evaluate(node => {
+    const bounds = node.getBoundingClientRect()
+    return bounds.left >= 0 && bounds.right <= innerWidth && node.scrollWidth <= node.clientWidth
+  })).toBe(true)
+  await picker.getByRole('checkbox').filter({ visible: true }).and(picker.locator(':enabled')).first().check()
+  const copySaved = page.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith('/shifts/week'))
+  await picker.getByRole('button', { name: 'Apply hours' }).click()
+  expect((await copySaved).status()).toBe(200)
+  await expect(roster.getByText('Saved', { exact: true })).toBeVisible()
+
   await page.getByRole('button', { name: 'Return to calendar' }).click()
   await appointment.click()
   await admin.crew.getByRole('combobox', { name: 'Eligible Detailer' }).selectOption({ label: 'Weekly Fixture' })

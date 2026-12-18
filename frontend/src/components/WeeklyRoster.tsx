@@ -9,8 +9,15 @@ type DayChange = { date: string; expected: number[]; starts_at: string | null; e
 type Batch = { days: DayChange[]; edits: Edits; person: Detailer }
 type SaveFailure = { message: string; uncertain?: Batch; stale?: boolean }
 type SavedDay = { date: string; shifts: Omit<Shift, 'first_name' | 'last_name'>[] }
+type CopySelection = { source: string; hours: Hours; targets: string[] }
 const saveDelay = 650
 const activeOn = (person: Detailer, date: string) => person.starts_on <= date && (!person.ends_on || person.ends_on >= date)
+
+function validHours(date: string, hours: Hours, timezone: string) {
+  const start = shopOffsetInstant(date, hours.start, timezone)
+  const end = shopOffsetInstant(date, hours.end, timezone)
+  return start && end && Date.parse(start) < Date.parse(end)
+}
 const errors: Record<string, string> = {
   stale_schedule: 'Saved shifts changed. Load current shifts, check your edits, then retry.',
   assigned_jobs: 'This shift covers assigned jobs. Remove those crew assignments first.',
@@ -47,6 +54,10 @@ export default function WeeklyRoster({ businessId, shop, selectedDate, onDate }:
   const [loaded, setLoaded] = useState<{ week: string; shifts: Shift[]; detailers: Detailer[] } | null>(null)
   const [edits, setEdits] = useState<Edits>({})
   const [opened, setOpened] = useState<string[]>([])
+  const [copySelection, setCopySelection] = useState<CopySelection | null>(null)
+  const [offDays, setOffDays] = useState<Record<string, boolean>>({})
+  const copyDialog = useRef<HTMLDialogElement>(null)
+  const copyTrigger = useRef<HTMLButtonElement>(null)
   const [copying, setCopying] = useState(false)
   const [batch, setBatch] = useState<Batch | null>(null)
   const [saveFailure, setSaveFailure] = useState<SaveFailure | null>(null)
@@ -63,6 +74,7 @@ export default function WeeklyRoster({ businessId, shop, selectedDate, onDate }:
   const people = data?.detailers.filter(person => dates.some(date => activeOn(person, date))) ?? []
   const selected = people.find(item => String(item.assignment_id) === choice)
   const person = selected ?? (dirty && choice ? undefined : people[0])
+  const offKey = (assignmentId: number, date: string) => `${base}:${assignmentId}:${date}`
   const dayName = (date: string) => new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(date + 'T12:00:00Z'))
 
   async function shiftsFor(first: string, signal: AbortSignal) {
@@ -110,6 +122,8 @@ export default function WeeklyRoster({ businessId, shop, selectedDate, onDate }:
     if (issue instanceof ScheduleError && [401, 403].includes(issue.status)) {
       setLoaded(null)
       setEdits({})
+      setCopySelection(null)
+      setOffDays({})
       setBatch(null)
       setSaveFailure(null)
       setDenied(true)
@@ -158,8 +172,8 @@ export default function WeeklyRoster({ businessId, shop, selectedDate, onDate }:
       for (const date of dates) {
         const source = dayShifts(previous, addShopDays(date, -7), person.assignment_id)
         if (!source.length) continue
-        if (date in next || dayShifts(data.shifts, date, person.assignment_id).length) {
-          skipped.push(`${dayName(date)} already has hours or a draft`)
+        if (date in next || offDays[offKey(person.assignment_id, date)] || dayShifts(data.shifts, date, person.assignment_id).length) {
+          skipped.push(`${dayName(date)} already has hours, Off, or a draft`)
         } else if (!activeOn(person, date) || source.length !== 1 || overnight(source[0])) {
           skipped.push(`${dayName(date)} has no effective assignment or has split/overnight source hours`)
         } else {
@@ -242,6 +256,15 @@ export default function WeeklyRoster({ businessId, shop, selectedDate, onDate }:
         })
         setEdits(current => Object.fromEntries(Object.entries(current).filter(([date, hours]) =>
           !(date in sentEdits) || sentEdits[date] !== hours)))
+        setOffDays(current => {
+          const next = { ...current }
+          for (const day of days) {
+            const key = `${base}:${person.assignment_id}:${day.date}`
+            if (sentEdits[day.date] === null) next[key] = true
+            else delete next[key]
+          }
+          return next
+        })
         setSaved(true)
       } catch (issue) {
         if (abort.signal.aborted) return
@@ -265,6 +288,33 @@ export default function WeeklyRoster({ businessId, shop, selectedDate, onDate }:
     if (person) setChoice(String(person.assignment_id))
     setEdits(current => ({ ...current, [date]: hours }))
     setSaved(false)
+  }
+
+  useEffect(() => {
+    if (copySelection && !copyDialog.current?.open) copyDialog.current?.showModal()
+  }, [copySelection])
+
+  function unavailable(date: string) {
+    if (!data || !person || !copySelection) return 'Roster unavailable'
+    if (date === copySelection.source) return 'Source day'
+    if (offDays[offKey(person.assignment_id, date)] || edits[date] === null) return 'Marked Off'
+    if (date in edits) return 'Unsaved edits'
+    if (dayShifts(data.shifts, date, person.assignment_id).length) return 'Already has a shift'
+    if (!activeOn(person, date)) return 'No effective assignment'
+    if (!validHours(date, copySelection.hours, timezone)) return 'Hours unavailable due to a clock change'
+    return ''
+  }
+
+  function applyCopy() {
+    if (!person || !copySelection) return
+    const targets = copySelection.targets.filter(date => !unavailable(date))
+    if (!targets.length) return
+    setChoice(String(person.assignment_id))
+    setEdits(current => ({ ...current, ...Object.fromEntries(targets.map(date => [date, copySelection.hours])) }))
+    setOpened(current => [...new Set([...current, ...targets])])
+    setSaved(false)
+    setNotice(`Hours copied to ${targets.length} selected days.`)
+    copyDialog.current?.close()
   }
 
   return <section aria-label="Weekly roster" className="weekly-roster">
@@ -312,6 +362,7 @@ export default function WeeklyRoster({ businessId, shop, selectedDate, onDate }:
           return <li key={date}><fieldset disabled={copying || !activeOn(person, date) || complex}>
             <legend>{label}</legend>
             <p>{shifts.map(shift => `${shopClock(shift.starts_at, timezone)}–${shopClock(shift.ends_at, timezone)}`).join(', ') || 'No saved shift'}</p>
+            {offDays[offKey(person.assignment_id, date)] && edit === undefined && !shifts.length && <p>Off</p>}
             {complex && <small>Overnight shift. View in Day shifts.</small>}
             {!activeOn(person, date) && <small>No effective assignment on this day.</small>}
             {editing && <div className="shift-fields">
@@ -321,6 +372,11 @@ export default function WeeklyRoster({ businessId, shop, selectedDate, onDate }:
             {invalid && <p>Enter valid start and end times, with the end after the start.</p>}
             {edit === null && <p>Off · saving change</p>}
             <div className="crew-member-actions">
+              {!complex && shifts.length < 2 && edit !== null && validHours(date, hours, timezone) &&
+                <button type="button" className="secondary-button" onClick={event => {
+                  copyTrigger.current = event.currentTarget
+                  setCopySelection({ source: date, hours, targets: [] })
+                }}>Copy hours</button>}
               {shifts.length < 2 && !editing && <button type="button" className="secondary-button" onClick={() => {
                 setOpened(current => current.includes(date) ? current : [...current, date])
                 if (edit === null) changeHours(date, initialHours(shifts))
@@ -339,6 +395,30 @@ export default function WeeklyRoster({ businessId, shop, selectedDate, onDate }:
           </fieldset></li>
         })}
       </ol>}
+      {copySelection && <dialog ref={copyDialog} className="roster-copy-dialog" aria-labelledby="roster-copy-title" onClose={() => {
+        setCopySelection(null)
+        copyTrigger.current?.focus()
+      }}>
+        <h3 id="roster-copy-title">Copy hours</h3>
+        <p>{dayName(copySelection.source)} · {copySelection.hours.start}–{copySelection.hours.end}</p>
+        <fieldset>
+          <legend>Target days</legend>
+          {dates.map(date => {
+            const reason = unavailable(date)
+            return <label key={date}>
+              <input type="checkbox" disabled={!!reason} checked={!reason && copySelection.targets.includes(date)} onChange={event => {
+                const targets = event.target.checked ? [...copySelection.targets, date] : copySelection.targets.filter(day => day !== date)
+                setCopySelection({ ...copySelection, targets })
+              }} />
+              <span>{dayName(date)}{reason && <small> · {reason}</small>}</span>
+            </label>
+          })}
+        </fieldset>
+        <div className="crew-member-actions">
+          <button className="secondary-button" onClick={() => copyDialog.current?.close()}>Cancel</button>
+          <button className="admin-button" disabled={!copySelection.targets.some(date => !unavailable(date))} onClick={applyCopy}>Apply hours</button>
+        </div>
+      </dialog>}
     </>}
     {!denied && <button className="secondary-button" disabled={!!batch || copying} onClick={() => {
       if (!data && error) {
