@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import MobileRequestInbox from './MobileRequestInbox'
+import type { MobileAppointmentLink } from './MobileRequestInbox'
 import AppointmentCrew from './AppointmentCrew'
 import AppointmentDestination from './AppointmentDestination'
 type Appointment = { id: number; shop_id: number; shop_name: string; timezone: string; starts_at: string; ends_at: string; duration_minutes: number; service_name: string; vehicle_make: string; vehicle_model: string; vehicle_size: string; status: string; crew_size: number; lead_detailer: string | null }
@@ -29,6 +30,7 @@ export default function AppointmentCalendar({ businessId, shopId, timezone, init
   const [data, setData] = useState<Data | null>(null)
   const [error, setError] = useState('')
   const [selected, setSelected] = useState<Appointment | null>(null)
+  const [linked, setLinked] = useState<MobileAppointmentLink | null>(null)
   const [revision, setRevision] = useState(0)
   const trigger = useRef<HTMLButtonElement | null>(null)
   const [crewRevision, setCrewRevision] = useState(0)
@@ -40,7 +42,9 @@ export default function AppointmentCalendar({ businessId, shopId, timezone, init
     async function load() {
       setData(null); setError('')
       try {
-        const params = new URLSearchParams({ date, days: String(days), status, limit: '50', ...(shopId ? { shop_id: String(shopId) } : {}), ...(cursor ? { cursor } : {}) })
+        const calendarShop = linked?.shopId ?? shopId
+        const params = new URLSearchParams({ date, days: String(days), status, limit: '50', ...(calendarShop ? { shop_id: String(calendarShop) } : {}), ...(cursor ? { cursor } : {}) })
+        if (linked) params.set('appointment_id', String(linked.id))
         const response = await fetch(`/api/admin/businesses/${businessId}/calendar?${params}`, { signal: controller.signal, cache: 'no-store' })
         if (controller.signal.aborted) return
         if (!response.ok) { setSelected(null); setError(response.status === 401 ? 'Your session has expired. Sign in again.' : response.status === 403 ? 'Appointment access is no longer available.' : response.status === 422 ? 'Choose a valid date and start from the first page.' : 'Appointments are temporarily unavailable.'); return }
@@ -52,14 +56,29 @@ export default function AppointmentCalendar({ businessId, shopId, timezone, init
           time(a.starts_at, a.timezone)
         }
         if (!value.shops.every(s => s && Number.isSafeInteger(s.id) && typeof s.name === 'string' && typeof s.timezone === 'string')) throw new Error('invalid shops')
-        if (!controller.signal.aborted) setData(value)
+        if (!controller.signal.aborted) {
+          setData(value)
+          if (linked) {
+            const match = value.appointments.find(a => a.id === linked.id)
+            setSelected(match ?? null)
+            if (!match) setError('This appointment is no longer available in the calendar.')
+          }
+        }
       } catch { if (!controller.signal.aborted) { setSelected(null); setError('Appointments are temporarily unavailable.') } }
     }
     void load()
     return () => controller.abort()
-  }, [businessId, shopId, date, days, status, cursor, revision, crewRevision])
-  function reset() { setData(null); setSelected(null); setCursor('') }
+  }, [businessId, shopId, date, days, status, cursor, revision, crewRevision, linked])
+  function reset() { setData(null); setSelected(null); setCursor(''); setLinked(null) }
   function changeDate(next: string) { reset(); setDate(next); setRevision(v => v + 1) }
+  function openLinked(appointment: MobileAppointmentLink, button: HTMLButtonElement) {
+    reset()
+    trigger.current = button
+    setView('list')
+    setStatus('all')
+    setDate(localDate(new Date(appointment.startsAt), appointment.timezone))
+    setLinked(appointment)
+  }
   const entries = (items: Appointment[]) => items.map(a => <li key={a.id} className="calendar-entry" data-status={a.status}>
     <button className="calendar-open" aria-label={`View ${a.service_name} · ${time(a.starts_at, a.timezone)} · ${a.shop_name}`} onClick={e => { trigger.current = e.currentTarget; setSelected(a) }}>
       <span className="calendar-time"><time dateTime={a.starts_at}>{time(a.starts_at, a.timezone)}</time><small>{a.duration_minutes} min</small></span>
@@ -68,7 +87,7 @@ export default function AppointmentCalendar({ businessId, shopId, timezone, init
     </button>
   </li>)
   return <section aria-label="Appointment calendar" className="appointment-calendar">
-    <MobileRequestInbox key={businessId} businessId={businessId} />
+    <MobileRequestInbox key={businessId} businessId={businessId} onOpenAppointment={openLinked} onConfirmed={() => setRevision(v => v + 1)} />
     <div className="calendar-toolbar">
       <div className="calendar-filters">
         <label>Calendar view<select value={view} onChange={e => { reset(); setView(e.target.value); setRevision(v => v + 1) }}><option value="list">List</option><option value="day">Day</option><option value="week">Week</option></select></label>
@@ -87,7 +106,7 @@ export default function AppointmentCalendar({ businessId, shopId, timezone, init
 
       <nav aria-label="Appointment pagination"><button className="secondary-button" disabled={!cursor} onClick={() => { reset(); setCursor('') }}>First page</button><button className="secondary-button" disabled={!data.meta.has_more || !data.meta.next_cursor} onClick={() => { setData(null); setSelected(null); setCursor(data.meta.next_cursor ?? '') }}>Next page</button></nav>
     </>}
-    {selected && !error && <AppointmentDetail key={selected.id} businessId={businessId} onOpenSchedules={onOpenSchedules} onChanged={crewChanged} onDenied={crewDenied} appointment={data?.appointments.find(a => a.id === selected.id) ?? selected} close={() => { setSelected(null); trigger.current?.focus({ preventScroll: true }) }} />}
+    {selected && !error && <AppointmentDetail key={selected.id} businessId={businessId} onOpenSchedules={onOpenSchedules} onChanged={crewChanged} onDenied={crewDenied} appointment={data?.appointments.find(a => a.id === selected.id) ?? selected} close={() => { if (linked) reset(); else setSelected(null); trigger.current?.focus({ preventScroll: true }) }} />}
   </section>
 }
 function AppointmentDetail({ appointment: a, close, businessId, onOpenSchedules, onChanged, onDenied }: { onOpenSchedules?: (shopId: number, date: string) => void; appointment: Appointment; close: () => void; businessId: number; onChanged: () => void; onDenied: (message: string) => void }) {

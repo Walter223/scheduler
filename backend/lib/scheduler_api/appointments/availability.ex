@@ -20,10 +20,7 @@ defmodule SchedulerApi.Appointments.Availability do
     do: get_for_shop(Organizations.default_shop!(), date, service_price_id, now)
 
   def get_for_shop(%Shop{} = shop, date, service_price_id, now \\ DateTime.utc_now()) do
-    with {:ok, date} <- parse_date(date),
-         :ok <- validate_date(date, now),
-         {:ok, id} <- parse_id(service_price_id),
-         {:ok, price} <- fetch_price(shop, id) do
+    with {:ok, date, price, starts} <- available_slots(shop, date, service_price_id, now) do
       {opens, _} = business_hours(date)
 
       {:ok,
@@ -32,14 +29,28 @@ defmodule SchedulerApi.Appointments.Availability do
          service_price_id: price.id,
          duration_minutes: price.duration_minutes,
          available_times:
-           shop
-           |> slots(date, price.duration_minutes, now)
-           |> Enum.map(fn start ->
+           Enum.map(starts, fn start ->
              ~T[09:00:00]
              |> Time.add(DateTime.diff(start, opens, :second), :second)
              |> Calendar.strftime("%H:%M")
            end)
        }}
+    end
+  end
+
+  @doc "Returns the same available slots as unambiguous UTC instants for staff scheduling."
+  def start_times_for_shop(%Shop{} = shop, date, service_price_id, now \\ DateTime.utc_now()) do
+    with {:ok, _, _, starts} <- available_slots(shop, date, service_price_id, now) do
+      {:ok, %{starts: starts, timezone: "America/Denver"}}
+    end
+  end
+
+  defp available_slots(shop, date, service_price_id, now) do
+    with {:ok, date} <- parse_date(date),
+         :ok <- validate_date(date, now),
+         {:ok, id} <- parse_id(service_price_id),
+         {:ok, price} <- fetch_price(shop, id) do
+      {:ok, date, price, slots(shop, date, price.duration_minutes, now)}
     end
   end
 

@@ -317,6 +317,9 @@
 
 .admin-shell .appointment-destination { margin-block: 16px; overflow-wrap: anywhere; }
 .admin-shell .appointment-destination p { white-space: pre-wrap; }
+.admin-shell .mobile-request-decision { display: grid; gap: 12px; margin-block: 12px; }
+.admin-shell .mobile-request-decision label { display: grid; gap: 4px; justify-items: start; }
+.admin-shell .mobile-request-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 .admin-shell .weekly-roster { display: grid; justify-items: start; gap: 12px; }
 .admin-shell .weekly-roster > label { display: grid; gap: 5px; max-width: 100%; }

@@ -278,8 +278,17 @@ defmodule SchedulerApi.Appointments do
   This operation is not exposed through public booking.
   """
   def create_mobile_appointment(%Shop{} = shop, attrs, address, instructions \\ nil) do
+    create_mobile(shop, attrs, address, instructions, :pending)
+  end
+
+  @doc "Confirms a previously accepted mobile request using the same slot and catalog checks."
+  def confirm_mobile_appointment(%Shop{} = shop, attrs, address, instructions) do
+    create_mobile(shop, attrs, address, instructions, :confirmed)
+  end
+
+  defp create_mobile(shop, attrs, address, instructions, status) do
     input =
-      %Appointment{}
+      %Appointment{status: status}
       |> Appointment.input_changeset(attrs)
       |> Ecto.Changeset.put_change(:destination_address, address)
       |> Ecto.Changeset.validate_required(:destination_address)
@@ -377,6 +386,7 @@ defmodule SchedulerApi.Appointments do
       %Appointment{
         business_id: service_price.business_id,
         shop_id: service_price.shop_id,
+        status: Ecto.Changeset.get_field(input, :status),
         price_cents: service_price.price_cents,
         duration_minutes: service_price.duration_minutes,
         destination_address: Ecto.Changeset.get_field(input, :destination_address),
