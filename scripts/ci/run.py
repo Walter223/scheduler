@@ -96,6 +96,7 @@ def main():
     try:
         if args.kind == 'browser':
             browser_report.unlink(missing_ok=True)
+            (folder/'test-timings.json').unlink(missing_ok=True)
         process = subprocess.Popen(command, cwd=ROOT/args.cwd, env=env, text=True,
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
         try:

@@ -114,9 +114,14 @@ class GateTest(unittest.TestCase):
     def test_missing_browser_report_fails_even_when_command_exits_zero(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
+            folder = root/'ci-artifacts/browser'
+            folder.mkdir(parents=True)
+            (folder/'browser.json').write_text(json.dumps({'total': 1, 'failed': 0, 'skipped': 0, 'status': 'passed'}))
+            (folder/'test-timings.json').write_text('{}')
             with contextlib.redirect_stdout(io.StringIO()), patch.dict(os.environ,{'GITHUB_STEP_SUMMARY':''}), patch.object(runner,'ROOT',root), patch.object(sys,'argv',['run.py','--kind','browser','browser','--',sys.executable,'-c','pass']):
                 self.assertEqual(runner.main(),1)
-            self.assertEqual(json.loads((root/'ci-artifacts/browser/result.json').read_text())['status'],'failed')
+            self.assertEqual(json.loads((folder/'result.json').read_text())['status'],'failed')
+            self.assertFalse((folder/'test-timings.json').exists())
 
     def test_browser_diagnostics_use_failure_site_or_test_declaration(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -152,9 +157,9 @@ class GateTest(unittest.TestCase):
 
     def test_no_raw_auth_data_in_exporter(self):
         reporter=(ROOT/'frontend/ci/reporter.ts').read_text()
-        for forbidden in ('result.error.message','test.title','result.attachments'):
-            self.assertNotIn(forbidden,reporter)
-        self.assertIn("this.tests.length===0",reporter)
+        for forbidden in ('result.error.message','test.title','result.attachments','result.stdout','result.stderr'):
+            self.assertNotIn(forbidden,reporter.replace('test.titlePath()', ''))
+        self.assertIn('this.tests.length === 0',reporter)
 
 class RuntimeTest(unittest.TestCase):
     def test_local_keeps_original_guard(self):
@@ -241,6 +246,7 @@ class NightlyReliabilityTest(unittest.TestCase):
             self.assertNotIn('steps.api.outcome',block)
             self.assertNotIn('steps.anonymous.outcome',block)
         self.assertIn("steps.auth_setup.outcome == 'success'",step('authenticated'))
+        self.assertIn('MAGNUM_NIGHTLY_REPETITION: ${{ matrix.repetition }}',step('authenticated'))
         self.assertIn("steps.chromium.outcome == 'success'",step('auth_setup'))
         self.assertIn("steps.apt_sources.outcome == 'success'",step('chromium'))
         self.assertIn('MAGNUM_NIGHTLY_STEPS: ${{ toJSON(steps) }}',text)

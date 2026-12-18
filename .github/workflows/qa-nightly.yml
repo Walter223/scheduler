@@ -73,6 +73,8 @@ jobs:
       - name: Real-Keycloak browser journeys
         id: authenticated
         if: ${{ !cancelled() && steps.toolchain.outcome == 'success' && steps.chromium.outcome == 'success' && steps.auth_setup.outcome == 'success' }}
+        env:
+          MAGNUM_NIGHTLY_REPETITION: ${{ matrix.repetition }}
         working-directory: frontend
         run: npm run test:e2e:nightly -- --suite authenticated
       - name: Classify setup and suite outcomes (fail closed)

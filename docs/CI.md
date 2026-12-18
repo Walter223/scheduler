@@ -381,6 +381,22 @@ uploaded. Backend/component raw logs are suppressed; safe failure file/line refe
 are retained when available. Reproduce locally for full diagnostics; do not paste
 secret-bearing output into issues. All live CI identities/data are disposable.
 
+### Authenticated test timings
+
+The existing auth and nightly uploads include `auth/test-timings.json` and
+`nightly-authenticated/test-timings.json`, respectively. The versioned JSON contains
+one row per Playwright attempt with `testKey`, `fullTitle`, `durationMs`, `outcome`
+and a one-based `attempt`. The key hashes the project, relative spec path and title
+hierarchy. Changing a declaration's line number preserves its key. Renaming the
+spec, project or a title changes it.
+
+The `run` object records `githubRunId`, `githubRunAttempt`, `commitSha` (from
+`GITHUB_SHA`) and the nightly matrix's `nightlyRepetition`. Unavailable context uses
+`null`. Auth test and describe titles must use source-controlled labels. Keep
+fixture data, credentials and URLs out of titles. The reporter redacts title
+components with unsafe syntax and projects only the timing and run fields listed
+above. `browser.json` and `result.json` retain their roles in suite validation.
+
 ## Local validation performed (historical CI-1 checkpoint)
 
 - actionlint 1.7.7: workflow passed; composite/workflow YAML parsed. Action SHAs

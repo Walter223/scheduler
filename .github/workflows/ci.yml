@@ -66,6 +66,9 @@ jobs:
       - name: Lint
         run: |
           python3 scripts/ci/run.py --cwd frontend static-lint -- npm run lint
+      - name: CI reporter tests
+        working-directory: frontend
+        run: node --test ci/reporter.test.ts
       - name: TypeScript and production build
         run: |
           python3 scripts/ci/run.py --cwd frontend static-build -- npm run build
