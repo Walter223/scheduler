@@ -46,6 +46,10 @@ defmodule SchedulerApiWeb.Router do
     get "/businesses/:business_id/mobile-service-requests", MobileRequestController, :index,
       log: false
 
+    get "/businesses/:business_id/mobile-service-requests/:request_id/availability",
+        MobileRequestController,
+        :availability, log: false
+
     get "/businesses/:business_id/calendar", CalendarController, :index, log: false
     get "/businesses/:business_id/dashboard", DashboardController, :show, log: false
 
@@ -80,6 +84,10 @@ defmodule SchedulerApiWeb.Router do
 
   scope "/api/admin/businesses/:business_id", SchedulerApiWeb do
     pipe_through :admin_write
+
+    post "/mobile-service-requests/:request_id/decision", MobileRequestController, :decide,
+      log: false
+
     post "/onboarding/address-lookup", PlacesController, :lookup, log: false
     post "/onboarding", BusinessOnboardingController, :create, log: false
     post "/onboarding/guide", BusinessOnboardingController, :guide_update, log: false

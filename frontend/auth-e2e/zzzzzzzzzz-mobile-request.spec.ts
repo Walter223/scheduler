@@ -56,6 +56,65 @@ test('guest mobile request reports ZIP errors and persists only the accepted sub
   } finally { runAuthFixture('qa_cleanup_booking') }
 })
 
+test('Owner confirms a guest mobile request and opens its saved calendar appointment', async ({ page, request }, info) => {
+  try {
+    runAuthFixture('qa_prepare_booking')
+    runAuthFixture('book2_enable_mobile')
+    const fixture = JSON.parse(readFileSync(path + '.qa-booking', 'utf8'))
+    const destination = { address_line1: '42 Fictional Way', city: 'Boston', region: 'MA', postal_code: '02108', country_code: 'US' }
+    const instructions = 'Use the side gate.'
+    const guest = await request.post('/api/mobile-service-requests', { data: {
+      service_price_id: fixture.price_id, customer_first_name: 'Casey', customer_last_name: 'Guest',
+      customer_email: 'casey@example.invalid', customer_phone: '303-555-0100', vehicle_make: 'QA', vehicle_model: 'Preview',
+      destination_address: destination, arrival_instructions: instructions,
+    } })
+    expect(guest.status()).toBe(201)
+    expect(await guest.json()).toEqual({ received: true })
+
+    const admin = new AdminPage(page)
+    await admin.login(users.find(user => user.kind === 'golden_owner')!)
+    await admin.business.selectOption(String(fixture.business_id))
+    const calendar = `/api/admin/businesses/${fixture.business_id}/calendar`
+    const calendarQuery = new URLSearchParams({ date: fixture.date, shop_id: String(fixture.shop_id) })
+    const readCalendar = async () => {
+      const response = await page.request.get(`${calendar}?${calendarQuery}`)
+      expect(response.ok()).toBe(true)
+      return (await response.json()).data.appointments.filter((a: { service_name: string }) => a.service_name === fixture.service_name)
+    }
+    expect(await readCalendar()).toEqual([])
+
+    await admin.openCalendar()
+    const inbox = page.getByRole('region', { name: 'Mobile requests' })
+    await inbox.getByRole('button', { name: 'Review mobile requests' }).click()
+    const card = inbox.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Casey Guest' }) })
+    await expect(card.getByText('Pending', { exact: true })).toBeVisible()
+    await card.getByRole('button', { name: 'Respond to request' }).click()
+    await card.getByLabel('Appointment date').fill(fixture.date)
+    const time = card.getByLabel('Available time')
+    await time.selectOption({ index: 1 })
+    const startsAt = await time.inputValue()
+    await card.screenshot({ path: info.outputPath('mobile-request-decision.png') })
+    await card.getByRole('button', { name: 'Confirm request' }).click()
+    await expect(card.getByText('Confirmed', { exact: true })).toBeVisible()
+
+    const savedRequests = await readMobileRequestsForPrice(page.request, fixture.business_id, fixture.price_id)
+    expect(savedRequests).toHaveLength(1)
+    const appointmentId = savedRequests[0].appointment_id
+    expect(appointmentId).toBeGreaterThan(0)
+    expect(await readCalendar()).toMatchObject([{ id: appointmentId, starts_at: startsAt, status: 'confirmed', shop_id: fixture.shop_id, crew_size: 0 }])
+    const saved = await page.request.get(`/api/admin/businesses/${fixture.business_id}/appointments/${appointmentId}/destination`)
+    expect(saved.ok()).toBe(true)
+    expect(await saved.json()).toEqual({ data: { destination_address: destination, arrival_instructions: instructions } })
+
+    await card.getByRole('button', { name: 'View appointment in calendar' }).click()
+    const detail = page.getByRole('region', { name: 'Appointment details' })
+    await expect(detail.getByText('42 Fictional Way, Boston, MA, 02108, United States', { exact: true })).toBeVisible()
+    await expect(detail.getByText(instructions, { exact: true })).toBeVisible()
+    await detail.screenshot({ path: info.outputPath('confirmed-mobile-appointment.png') })
+    await admin.logout()
+  } finally { runAuthFixture('qa_cleanup_booking') }
+})
+
 test('assigned Detailer opens a confirmed mobile job directly', async ({ page }) => {
   runAuthFixture('book2_prepare_mobile_job')
   const data = JSON.parse(readFileSync(path + '.qa-booking.work', 'utf8'))

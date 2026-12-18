@@ -63,7 +63,7 @@ defmodule SchedulerApi.Appointments.Appointment do
       :customer_email,
       ~r/^[^\s@]+@[^\s@]+\.[^\s@]+$/
     )
-    |> validate_customer_fields()
+    |> validate_customer_fields(if(appointment.status == :confirmed, do: 255, else: 100))
   end
 
   @doc """
@@ -154,9 +154,11 @@ defmodule SchedulerApi.Appointments.Appointment do
   defp downcase_string(value),
     do: value
 
-  defp validate_customer_fields(changeset) do
+  defp validate_customer_fields(changeset, name_length) do
     Enum.reduce(@customer_fields, changeset, fn field, acc ->
-      max_length = if field in [:customer_first_name, :customer_last_name], do: 100, else: 255
+      max_length =
+        if field in [:customer_first_name, :customer_last_name], do: name_length, else: 255
+
       validate_length(acc, field, max: max_length)
     end)
   end

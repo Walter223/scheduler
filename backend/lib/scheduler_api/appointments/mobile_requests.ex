@@ -1,13 +1,15 @@
 defmodule SchedulerApi.Appointments.MobileRequests do
-  @moduledoc "Guest requests for explicitly enabled public services. Requests never reserve a slot."
+  @moduledoc "Guest mobile requests and shop-scoped decisions. Only confirmation reserves a slot."
   use Ecto.Schema
   import Ecto.Query
   import Ecto.Changeset
-  alias SchedulerApi.{Address, Authorization, Catalog, Organizations, Repo}
+  alias SchedulerApi.{Address, Appointments, Authorization, Catalog, Organizations, Repo}
+  alias SchedulerApi.Appointments.{Appointment, Availability}
+  alias SchedulerApi.Organizations.Shop
 
   @contact ~w(customer_first_name customer_last_name customer_email customer_phone vehicle_make vehicle_model)a
   @input @contact ++ [:service_price_id, :destination_address, :arrival_instructions]
-  @review @input ++ [:id, :inserted_at]
+  @review @input ++ [:id, :shop_id, :inserted_at, :status, :appointment_id]
 
   schema "mobile_service_requests" do
     field :business_id, :integer
@@ -21,6 +23,10 @@ defmodule SchedulerApi.Appointments.MobileRequests do
     field :vehicle_model, :string
     field :destination_address, :map, redact: true
     field :arrival_instructions, :string, redact: true
+    field :status, Ecto.Enum, values: [:pending, :confirmed, :declined], default: :pending
+    field :appointment_id, :integer
+    field :decided_by_user_id, :integer
+    field :decided_at, :utc_datetime
     timestamps(type: :utc_datetime)
   end
 
@@ -113,15 +119,18 @@ defmodule SchedulerApi.Appointments.MobileRequests do
   defp to_string_if_binary(value) when is_binary(value), do: value
   defp to_string_if_binary(_), do: ""
 
-  def list(user, business, before_id) do
+  defp shop_scope(user, business) do
     allowed = Authorization.authorized_shop_ids_query(user, :appointments_manage)
 
-    scope =
-      from s in SchedulerApi.Organizations.Shop,
-        join: permitted in subquery(allowed),
-        on: s.id == permitted.id,
-        where: s.business_id == ^business,
-        select: s.id
+    from s in Shop,
+      join: permitted in subquery(allowed),
+      on: s.id == permitted.id,
+      where: s.business_id == ^business,
+      select: s.id
+  end
+
+  def list(user, business, before_id) do
+    scope = shop_scope(user, business)
 
     if Repo.exists?(scope) do
       query =
@@ -129,19 +138,126 @@ defmodule SchedulerApi.Appointments.MobileRequests do
           join: p in SchedulerApi.Catalog.ServicePrice,
           on: p.id == r.service_price_id,
           join: service in assoc(p, :service),
-          join: shop in SchedulerApi.Organizations.Shop,
+          join: shop in Shop,
           on: shop.id == r.shop_id,
+          left_join: a in Appointment,
+          on:
+            a.id == r.appointment_id and a.business_id == r.business_id and a.shop_id == r.shop_id,
           where: r.business_id == ^business and r.shop_id in subquery(scope),
           order_by: [desc: r.id],
           limit: 51,
           select: map(r, ^@review),
-          select_merge: %{service_name: service.name, shop_name: shop.name}
+          select_merge: %{
+            service_name: service.name,
+            shop_name: shop.name,
+            shop_timezone: shop.timezone,
+            starts_at: a.starts_at
+          }
 
-      rows = Repo.all(if before_id, do: from(r in query, where: r.id < ^before_id), else: query)
+      page = if before_id, do: from(r in query, where: r.id < ^before_id), else: query
+      rows = Repo.all(page, log: false)
       requests = Enum.take(rows, 50)
       {:ok, %{requests: requests, next_before: if(length(rows) > 50, do: List.last(requests).id)}}
     else
       {:error, :forbidden}
     end
+  end
+
+  def available_times(user, business, id, date) do
+    case Repo.one(scoped_request(user, business, id), log: false) do
+      %__MODULE__{status: :pending} = request ->
+        Availability.start_times_for_shop(
+          Repo.get!(Shop, request.shop_id),
+          date,
+          request.service_price_id
+        )
+
+      %__MODULE__{} ->
+        {:error, :decision_conflict}
+
+      nil ->
+        {:error, :forbidden}
+    end
+  end
+
+  def decide(user, business, id, action) do
+    Repo.transaction(fn ->
+      query = scoped_request(user, business, id)
+
+      with %__MODULE__{} = request <- Repo.one(from(r in query, lock: "FOR UPDATE"), log: false),
+           shop = Repo.get!(Shop, request.shop_id),
+           :ok <- Authorization.authorize(user, :appointments_manage, shop),
+           {:ok, result} <- apply_decision(request, shop, user.id, action) do
+        result
+      else
+        nil -> Repo.rollback(:forbidden)
+        {:error, reason} -> Repo.rollback(reason)
+      end
+    end)
+  end
+
+  defp scoped_request(user, business, id) do
+    from r in __MODULE__,
+      where: r.id == ^id and r.business_id == ^business,
+      where: r.shop_id in subquery(shop_scope(user, business))
+  end
+
+  defp apply_decision(%{status: :pending} = request, shop, actor, {:confirm, starts_at}) do
+    attrs = request |> Map.take(@contact ++ [:service_price_id]) |> Map.put(:starts_at, starts_at)
+
+    case Appointments.confirm_mobile_appointment(
+           shop,
+           attrs,
+           request.destination_address,
+           request.arrival_instructions
+         ) do
+      {:ok, appointment} ->
+        save_decision(request, actor, :confirmed, appointment)
+
+      {:error, changeset} ->
+        {:error,
+         if(Keyword.has_key?(changeset.errors, :starts_at),
+           do: :slot_unavailable,
+           else: :invalid_input
+         )}
+    end
+  end
+
+  defp apply_decision(%{status: :pending} = request, _shop, actor, :decline),
+    do: save_decision(request, actor, :declined, nil)
+
+  defp apply_decision(%{status: :confirmed} = request, _shop, _actor, {:confirm, starts_at}) do
+    appointment = Repo.get!(Appointment, request.appointment_id, log: false)
+
+    if DateTime.compare(appointment.starts_at, starts_at) == :eq,
+      do: {:ok, decision(request, appointment)},
+      else: {:error, :decision_conflict}
+  end
+
+  defp apply_decision(%{status: :declined} = request, _shop, _actor, :decline),
+    do: {:ok, decision(request, nil)}
+
+  defp apply_decision(_, _, _, _), do: {:error, :decision_conflict}
+
+  defp save_decision(request, actor, status, appointment) do
+    request =
+      request
+      |> change(%{
+        status: status,
+        appointment_id: appointment && appointment.id,
+        decided_by_user_id: actor,
+        decided_at: DateTime.utc_now(:second)
+      })
+      |> Repo.update!(log: false)
+
+    {:ok, decision(request, appointment)}
+  end
+
+  defp decision(request, appointment) do
+    %{
+      status: request.status,
+      appointment_id: request.appointment_id,
+      starts_at: appointment && appointment.starts_at
+    }
   end
 end
