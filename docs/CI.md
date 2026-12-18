@@ -397,6 +397,66 @@ fixture data, credentials and URLs out of titles. The reporter redacts title
 components with unsafe syntax and projects only the timing and run fields listed
 above. `browser.json` and `result.json` retain their roles in suite validation.
 
+### Two-runner authenticated PR pilot
+
+Pull requests run the Operations and Signup shards independently on two GitHub
+Linux runners, each with one Playwright worker. Push, merge queue and manual
+runs keep the unfiltered auth job. The `Magnum / Required` check requires success
+from both auth jobs on pull requests. The job dependencies give each shard its
+own PostgreSQL service and the auth runner uses `scheduler_api_test_auth_e2e_operations`
+or `scheduler_api_test_auth_e2e_signup`, a disposable Keycloak realm and its own
+artifact folder. Local shard runs share fixed ports 4002 and 5174 and run in sequence.
+
+Operations keeps Admin, calendar, public booking, mobile request and staffing
+on the same fixture. Its final verifier checks the expired session, HR rehire
+records, assignments and mobile grant. Signup keeps pending denial before account
+activation, the golden tenant before first-location setup, and the shared draft
+journeys in their original order. It verifies the signup audits, Owner grants,
+shop ownership, receipts and session cleanup. Both shards retain the specs'
+independent persistence assertions and the existing realm and database cleanup.
+
+The single-runner baseline recorded 47 passes, about 425.6 seconds of auth job wall time and 7.09 runner
+minutes based on timestamped logs. Job setup before invoking the auth wrapper
+took about 90.2 seconds. The wrapper took 333.4 seconds, including 146.3 seconds
+summed across Playwright attempts. [GitHub run 50340435109](https://github.com/Walter223/scheduler/actions/runs/50340435109)
+
+Assigned by the baseline timings, Operations carries 72.8 seconds across 28
+tests and Signup carries 73.4 seconds across 19.
+If each runner repeats the baseline's unassigned overhead, the estimate is
+about 5.88 minutes of auth wall time and 11.75 combined runner minutes. The PR
+run measures the actual cost of duplicated setup and concurrent scheduling.
+
+The sequential local verification recorded these wrapper timings in seconds.
+
+| Shard | Passed | Setup | Playwright | Verification and cleanup | Total |
+|---|---:|---:|---:|---:|---:|
+| Operations | 28 | 23.3 | 46.7 | 24.3 | 94.5 |
+| Signup | 19 | 22.7 | 50.4 | 24.0 | 97.3 |
+
+The local unsharded wrapper passed all 47 tests in 140.8 seconds. The longer
+local shard, Signup, took 97.3 seconds, and the two wrappers totaled 191.8
+seconds. These local runs did not include GitHub runner setup or queue time.
+
+After the pilot branch is published, verify both auth jobs and `Magnum / Required`
+on one PR run. Download `ci-auth-operations-<attempt>` and
+`ci-auth-signup-<attempt>` and check their `test-timings.json` run and commit
+context. From the same tested checkout and with frontend dependencies installed,
+verify the two artifacts against current full Playwright discovery.
+
+```sh
+python3 scripts/auth_shards.py --reports \
+  artifacts/ci-auth-operations-1/auth-operations \
+  artifacts/ci-auth-signup-1/auth-signup
+```
+
+Each shard verifies its first-attempt IDs before the runner reports success.
+`auth-phases.json` measures wrapper setup through browser startup, Playwright
+elapsed time and persistence verification plus cleanup. Use the job timestamps
+to include preceding Actions setup and teardown. Auth wall time runs from the
+first auth job start to the last auth job completion. Sum both job durations
+for runner minutes and report the longer job separately. Keep the auth-to-gate
+completion time separate when evaluating overall PR latency.
+
 ## Local validation performed (historical CI-1 checkpoint)
 
 - actionlint 1.7.7: workflow passed; composite/workflow YAML parsed. Action SHAs

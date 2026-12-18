@@ -1,8 +1,8 @@
 # Explicit, isolated real-provider fixture runner. Never loaded by the application.
-unless Mix.env() == :test and
-         Application.fetch_env!(:scheduler_api, SchedulerApi.Repo)[:database] ==
-           "scheduler_api_test_auth_e2e" do
-  raise "Auth E2E requires MIX_ENV=test and MIX_TEST_PARTITION=_auth_e2e"
+Code.require_file("qa_e2e.exs", __DIR__)
+
+unless SchedulerApi.QAE2E.auth_database?(Application.fetch_env!(:scheduler_api, SchedulerApi.Repo)[:database]) do
+  raise "Auth E2E requires an allowlisted authentication test database"
 end
 
 [command] = System.argv()
@@ -66,8 +66,6 @@ golden_snapshot = fn ->
     {table, rows}
   end
 end
-
-Code.require_file("qa_e2e.exs", __DIR__)
 
 case command do
   "seed" ->
@@ -412,19 +410,22 @@ case command do
   "ops2_prepare_week" ->
     SchedulerApi.QAE2E.prepare_shift(fixture, true)
 
-  "verify" ->
+  action when action in ["verify", "verify_operations", "verify_signup"] ->
+    signup? = action != "verify_operations"
+    operations? = action != "verify_signup"
     subjects = Enum.map(fixture["users"], & &1["subject"])
-    users = Repo.all(from u in User, where: u.keycloak_subject in ^subjects)
+    users = Repo.all(from u in User, where: u.keycloak_issuer == ^issuer and u.keycloak_subject in ^subjects)
 
     signup_audits = Repo.all(from e in SchedulerApi.Authorization.AuditEvent,
       where: e.source == :self_service_signup and e.target_user_id in ^Enum.map(users, & &1.id))
-    expected = if signup_audits == [], do: List.duplicate(:active, 8) ++ [:pending], else: List.duplicate(:active, length(fixture["users"]))
+    expected = List.duplicate(:active, if(signup?, do: 10, else: 8))
     unless Enum.sort(Enum.map(users, & &1.status)) == expected,
       do: raise("Expected precise account lifecycle outcomes")
-    if signup_audits != [] do
-      unless length(signup_audits) == 4 and Enum.count(signup_audits, & &1.activated_pending_account) == 2,
-        do: raise("Expected two pending activations and two active-user signup audits")
-    end
+
+    expected_audits = if signup?, do: 4, else: 0
+    expected_activations = if signup?, do: 2, else: 0
+    unless length(signup_audits) == expected_audits and Enum.count(signup_audits, & &1.activated_pending_account) == expected_activations,
+      do: raise("Unexpected number of signup audits or pending account activations")
 
     for audit <- signup_audits do
       shop = Repo.get!(SchedulerApi.Organizations.Shop, audit.shop_id)
@@ -437,17 +438,18 @@ case command do
     end
 
     expired_identity = Enum.find(fixture["users"], &(&1["kind"] == "shop_manager"))
-    expired_user = Repo.get_by!(User, keycloak_subject: expired_identity["subject"])
+    expired_user = Repo.get_by!(User, keycloak_issuer: issuer, keycloak_subject: expired_identity["subject"])
     remaining = Repo.all(from s in WebSession, where: is_nil(s.revoked_at))
+    expected_expired = if operations?, do: 1, else: 0
 
-    unless length(remaining) == 1 and
+    unless length(remaining) == expected_expired and
              Enum.all?(remaining, fn s ->
                s.user_id == expired_user.id and
                  DateTime.compare(s.idle_expires_at, DateTime.utc_now()) != :gt
              end),
            do:
              raise(
-               "Expected only the explicitly expired fixture session; all logout sessions must be revoked"
+               "Unexpected expired session count or unrevoked logout session"
              )
 
     created =
@@ -458,7 +460,9 @@ case command do
     roots = Enum.filter(created, &(&1.id == &1.employee_id))
     current = Enum.filter(created, &(&1.id != &1.employee_id))
 
-    unless length(roots) == 2 and length(current) == 2 and
+    expected_rehires = if operations?, do: 2, else: 0
+
+    unless length(roots) == expected_rehires and length(current) == expected_rehires and
              Enum.all?(
                roots,
                &(is_nil(&1.user_id) and &1.status == :ended and
@@ -482,19 +486,20 @@ case command do
            ) == 0,
            do: raise("Rehire restored old shop assignments")
 
-    mobile_detailer = Enum.find(fixture["users"], &(&1["kind"] == "active"))
-    detailer = Repo.get_by!(User, keycloak_issuer: issuer, keycloak_subject: mobile_detailer["subject"])
-    business = Repo.get_by!(SchedulerApi.Organizations.Business, slug: fixture["run_id"] <> "-a")
-    shop = Repo.get_by!(SchedulerApi.Organizations.Shop, business_id: business.id, slug: "shop-1")
-    membership = Repo.get_by!(SchedulerApi.Organizations.BusinessMembership,
-      user_id: detailer.id, business_id: business.id, status: :active)
-    mobile_grant = Repo.get_by!(SchedulerApi.Organizations.RoleAssignment,
-      membership_id: membership.id, business_id: business.id, shop_id: shop.id,
-      role: :employee, status: :active)
+    if operations? do
+      mobile_detailer = Enum.find(fixture["users"], &(&1["kind"] == "active"))
+      detailer = Repo.get_by!(User, keycloak_issuer: issuer, keycloak_subject: mobile_detailer["subject"])
+      business = Repo.get_by!(SchedulerApi.Organizations.Business, slug: fixture["run_id"] <> "-a")
+      shop = Repo.get_by!(SchedulerApi.Organizations.Shop, business_id: business.id, slug: "shop-1")
+      membership = Repo.get_by!(SchedulerApi.Organizations.BusinessMembership,
+        user_id: detailer.id, business_id: business.id, status: :active)
+      Repo.get_by!(SchedulerApi.Organizations.RoleAssignment,
+        membership_id: membership.id, business_id: business.id, shop_id: shop.id,
+        role: :employee, status: :active)
+    end
 
-    original_grants = from r in SchedulerApi.Organizations.RoleAssignment, where: r.id != ^mobile_grant.id
-
-    unless Repo.aggregate(original_grants, :count) == 11 + length(signup_audits),
+    expected_mobile_grants = if operations?, do: 1, else: 0
+    unless Repo.aggregate(SchedulerApi.Organizations.RoleAssignment, :count) == 11 + expected_audits + expected_mobile_grants,
       do: raise("Classification edits must not create role grants")
 
     IO.puts("AUTH_E2E_VERIFIED")

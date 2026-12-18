@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Local deterministic checks; no Docker, database, Git writes or external services."""
 import contextlib
+from collections import Counter
 import io
 import json
 import os
@@ -15,6 +16,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT/'scripts'), str(Path(__file__).parent)]
 import auth
+import auth_shards
 import gate
 import run as runner
 import nightly
@@ -68,18 +70,25 @@ class GateTest(unittest.TestCase):
                     self.assertIn(name,gate.failures({**base,name:{'result':result}}))
             self.assertIn(name,gate.failures({k:v for k,v in base.items() if k!=name}))
 
-    def test_real_gate_exit_pass_fail_restore(self):
+    def test_real_gate_rejects_failed_cancelled_or_missing_pr_shards(self):
         with tempfile.TemporaryDirectory() as directory:
             summary=Path(directory)/'summary.md'
             needs={name:{'result':'success'} for name in gate.REQUIRED}
-            def run():
-                return subprocess.run([sys.executable,str(ROOT/'scripts/ci/gate.py')],env={**os.environ,'MAGNUM_CI_NEEDS':json.dumps(needs),'GITHUB_STEP_SUMMARY':str(summary)},capture_output=True).returncode
-            self.assertEqual(run(),0)
-            needs['auth']['result']='failure'
-            self.assertEqual(run(),1)
+            def run(jobs, event='pull_request'):
+                return subprocess.run([sys.executable,str(ROOT/'scripts/ci/gate.py')],
+                                      env={**os.environ,'MAGNUM_CI_NEEDS':json.dumps(jobs),
+                                           'GITHUB_STEP_SUMMARY':str(summary), 'GITHUB_EVENT_NAME':event},
+                                      capture_output=True).returncode
+            self.assertEqual(run(needs), 0)
+            for shard in ('auth', 'auth_signup'):
+                for outcome in ('failure', 'cancelled', 'skipped'):
+                    self.assertEqual(run({**needs, shard: {'result': outcome}}), 1)
+                self.assertEqual(run({key: value for key, value in needs.items() if key != shard}), 1)
+            for event in gate.UNSHARDED_EVENTS:
+                unsharded = {**needs, 'auth_signup': {'result': 'skipped'}}
+                self.assertEqual(run(unsharded, event), 0)
+                self.assertEqual(run({**unsharded, 'auth': {'result': 'failure'}}, event), 1)
             self.assertTrue(summary.exists())
-            needs['auth']['result']='success'
-            self.assertEqual(run(),0)
 
     def test_counts_and_zero_suite(self):
         self.assertEqual(counts('backend','Result: 579 passed',Path('/nonexistent')),(579,0,0))
@@ -182,21 +191,35 @@ class RuntimeTest(unittest.TestCase):
 
     def test_workflow_contract(self):
         text=(ROOT/'.github/workflows/ci.yml').read_text()
+        auth_workflow=(ROOT/'.github/workflows/auth-e2e.yml').read_text()
         self.assertIn('if: always()',text)
         self.assertNotIn('continue-on-error',text)
         self.assertNotIn('pull_request_target',text)
         self.assertNotIn('|| true',text)
         self.assertIn('name: Magnum / Required',text)
         for name in gate.REQUIRED:self.assertIn('  '+name+':',text)
-        self.assertEqual(text.count('retention-days: 14'),len(gate.REQUIRED))
+        self.assertEqual((text + auth_workflow).count('retention-days: 14'),len(gate.REQUIRED) - 1)
+        gate_workflow = text.split('  required:\n', 1)[1]
+        self.assertIn(f"needs: [{', '.join(gate.REQUIRED)}]", gate_workflow)
+        operations = text.split('  auth:\n', 1)[1].split('  auth_signup:\n', 1)[0]
+        signup = text.split('  auth_signup:\n', 1)[1].split('  e2e:\n', 1)[0]
+        for caller in (operations, signup):
+            self.assertIn('uses: ./.github/workflows/auth-e2e.yml', caller)
+            self.assertIn('needs: [backend, components]', caller)
+        self.assertIn("shard: ${{ github.event_name == 'pull_request' && 'operations' || '' }}", operations)
+        self.assertIn("if: github.event_name == 'pull_request'", signup)
+        self.assertIn('shard: signup', signup)
+        self.assertIn('name: ci-${{ env.AUTH_SUITE }}-${{ github.run_attempt }}', auth_workflow)
 
     def test_critical_journeys_are_required_and_nightly_uses_fresh_runners(self):
         required=(ROOT/'.github/workflows/ci.yml').read_text()
         nightly=(ROOT/'.github/workflows/qa-nightly.yml').read_text()
-        for command in ('test:api','test:e2e','test:e2e:auth'):
+        auth_workflow=(ROOT/'.github/workflows/auth-e2e.yml').read_text()
+        for command in ('test:api','test:e2e'):
             self.assertIn('-- npm run '+command,required)
+        self.assertIn('-- npm run test:e2e:auth', auth_workflow)
         self.assertIn('npm run test:e2e:nightly',nightly)
-        for workflow in (required,nightly):
+        for workflow in (required,nightly,auth_workflow):
             self.assertNotIn('--spec',workflow)
             self.assertNotIn('--grep',workflow)
             self.assertNotIn('continue-on-error',workflow)
@@ -209,6 +232,41 @@ class RuntimeTest(unittest.TestCase):
         self.assertIn('runs-on: ubuntu-24.04',nightly)
         self.assertIn('if: always()',nightly)
         self.assertIn('path: ci-artifacts/',nightly)
+
+class AuthShardTest(unittest.TestCase):
+    def test_discovery_requires_two_nonempty_shards_with_exactly_once_coverage(self):
+        full = Counter(['a', 'b', 'c'])
+        good = {'operations': Counter(['a', 'b']), 'signup': Counter(['c'])}
+        auth_shards.verify_partition(full, good)
+        for shards in (
+            {'operations': full},
+            {**good, 'signup': Counter()},
+            {**good, 'operations': Counter(['a'])},
+            {**good, 'signup': Counter(['a', 'c'])},
+            {**good, 'signup': Counter(['c', 'extra'])},
+        ):
+            with self.subTest(shards=shards), self.assertRaises(ValueError):
+                auth_shards.verify_partition(full, shards)
+
+    def test_execution_requires_reports_and_compares_first_attempt_ids(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            browser = folder/'browser.json'
+            timings = folder/'test-timings.json'
+            expected = Counter(['a', 'b'])
+            browser.write_text(json.dumps({'tests': [{'id': key, 'status': 'passed'} for key in ('a', 'a', 'b')]}))
+            with self.assertRaises(ValueError):
+                auth_shards.verify_execution(folder, expected)
+            rows = [{'testKey': key, 'outcome': 'passed', 'attempt': number}
+                    for key, number in (('key-a', 1), ('key-a', 2), ('key-b', 1))]
+            timings.write_text(json.dumps({'attempts': rows}))
+            auth_shards.verify_execution(folder, expected)
+            with self.assertRaises(ValueError):
+                auth_shards.verify_execution(folder, Counter(['a', 'c']))
+            rows[1]['attempt'] = 1
+            timings.write_text(json.dumps({'attempts': rows}))
+            with self.assertRaises(ValueError):
+                auth_shards.verify_execution(folder, expected)
 
 class NightlyReliabilityTest(unittest.TestCase):
     def reports(self,root):

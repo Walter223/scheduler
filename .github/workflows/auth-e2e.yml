@@ -1,0 +1,69 @@
+name: Authenticated Playwright
+on:
+  workflow_call:
+    inputs:
+      shard:
+        type: string
+        default: ''
+permissions:
+  contents: read
+env:
+  CI: 'true'
+  MIX_ENV: test
+  MAGNUM_OIDC_ENABLED: 'false'
+  ERL_FLAGS: '+S 4:4'
+jobs:
+  auth:
+    name: ${{ inputs.shard || 'real Keycloak' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      MAGNUM_DISPOSABLE_CI: 'true'
+      AUTH_SHARD: ${{ inputs.shard }}
+      AUTH_SUITE: ${{ inputs.shard && format('auth-{0}', inputs.shard) || 'auth' }}
+    services:
+      postgres:
+        image: public.ecr.aws/docker/library/postgres:18.6@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ['127.0.0.1:5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          backend: 'true'
+          frontend: 'true'
+      - name: Chromium and Linux libraries
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+      - name: Initialize disposable auth infrastructure
+        run: |
+          test ! -e infra/auth/.env
+          python3 scripts/auth.py init
+          printf '127.0.0.1 auth.magnum.test\n' | sudo tee -a /etc/hosts > /dev/null
+      - name: Real OIDC, RBAC, signup, Admin and onboarding
+        run: |
+          args=()
+          if [[ -n "$AUTH_SHARD" ]]; then
+            args+=(-- --shard "$AUTH_SHARD")
+          fi
+          python3 scripts/ci/run.py --kind browser --cwd frontend --timeout 1200 "$AUTH_SUITE" -- npm run test:e2e:auth "${args[@]}"
+      - name: Summarize even when setup or tests fail
+        if: always()
+        env:
+          MAGNUM_JOB_STATUS: ${{ job.status }}
+        run: python3 scripts/ci/job_summary.py
+      - name: Upload sanitized diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ci-${{ env.AUTH_SUITE }}-${{ github.run_attempt }}
+          path: ci-artifacts/
+          if-no-files-found: warn
+          retention-days: 14
