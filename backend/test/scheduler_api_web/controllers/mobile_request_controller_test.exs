@@ -213,6 +213,121 @@ defmodule SchedulerApiWeb.MobileRequestControllerTest do
     assert Repo.aggregate(Appointment, :count) == count + 1
   end
 
+  test "settings require the public shop owner, a session and CSRF" do
+    shop = Organizations.default_shop!()
+    foreign = other_business_price_fixture()
+    path = settings_path(shop)
+    body = %{enabled: false, price_ids: [], zip_codes: []}
+    assert json_response(get(build_conn(), path), 401)
+    assert json_response(put(build_conn(), path), 401)
+
+    for {scope, role} <- [
+          {shop, :shop_manager},
+          {shop, :employee},
+          {foreign.shop, :business_owner}
+        ] do
+      assert json_response(get(session(scope, role), path), 403)
+      assert json_response(write(session(scope, role), :put, path, body), 403)
+    end
+
+    owner = session(shop, :business_owner)
+    assert json_response(put(owner, path), 403)
+    assert json_response(get(owner, settings_path(foreign.shop)), 403)
+    assert json_response(write(owner, :put, settings_path(foreign.shop), body), 403)
+    assert json_response(get(owner, path), 200)["data"]["enabled"] == false
+  end
+
+  test "settings reject missing, malformed and out-of-scope selections" do
+    price = service_price_fixture()
+    shop = Organizations.default_shop!()
+    foreign = other_business_price_fixture()
+    other = shop_price_fixture(price)
+    owner = session(shop, :business_owner)
+    path = settings_path(shop)
+    valid = %{enabled: true, price_ids: [price.id], zip_codes: ["02108"]}
+
+    for {attrs, field} <- [
+          {%{valid | price_ids: []}, "price_ids"},
+          {%{valid | zip_codes: []}, "zip_codes"},
+          {%{valid | zip_codes: [2108]}, "zip_codes"},
+          {%{valid | zip_codes: ["02108-1234"]}, "zip_codes"},
+          {%{valid | price_ids: [other.price.id]}, "price_ids"},
+          {%{valid | price_ids: [foreign.price.id]}, "price_ids"},
+          {Map.put(valid, :shop_id, shop.id), "settings"}
+        ] do
+      assert json_response(write(owner, :put, path, attrs), 422)["errors"][field]
+    end
+
+    assert Repo.reload!(shop).mobile_request_policy == nil
+    Repo.update!(Ecto.Changeset.change(shop, status: :archived))
+    assert json_response(write(owner, :put, path, valid), 403)
+    assert json_response(get(owner, path), 403)
+  end
+
+  test "enablement keeps ZIP zeros and ZIP+4 matching, and disabling preserves requests and appointments" do
+    {shop, request, _, starts_at} = pending_request()
+
+    {:ok, unselected} =
+      SchedulerApi.Catalog.create_service_price(shop, %{
+        service_id: service_fixture(%{name: "Unselected service"}).id,
+        vehicle_size_id:
+          SchedulerApi.Catalog.get_service_price!(request.service_price_id).vehicle_size_id,
+        price_cents: 5000,
+        duration_minutes: 60
+      })
+
+    owner = session(shop, :business_owner)
+    path = settings_path(shop)
+    body = %{enabled: true, price_ids: [request.service_price_id], zip_codes: ["02108", "02108"]}
+    assert json_response(write(owner, :put, path, body), 200)["data"]["zip_codes"] == ["02108"]
+
+    assert json_response(get(build_conn(), "/api/mobile-service-offers"), 200)[
+             "service_price_ids"
+           ] == [request.service_price_id]
+
+    attrs =
+      Map.take(
+        request,
+        ~w(service_price_id customer_first_name customer_last_name customer_email customer_phone vehicle_make vehicle_model destination_address)a
+      )
+
+    attrs = put_in(attrs.destination_address["postal_code"], "02108-1234")
+    assert {:ok, pending} = MobileRequests.submit(attrs)
+    assert {:error, _} = MobileRequests.submit(%{attrs | service_price_id: unselected.id})
+
+    assert {:error, _} =
+             MobileRequests.submit(put_in(attrs.destination_address["postal_code"], "90210"))
+
+    assert %{"data" => %{"appointment_id" => appointment}} =
+             json_response(
+               decide(owner, request_path(shop, request), %{
+                 decision: "confirm",
+                 starts_at: starts_at
+               }),
+               200
+             )
+
+    assert json_response(write(owner, :put, path, %{body | enabled: false}), 200)["data"][
+             "enabled"
+           ] == false
+
+    assert json_response(get(owner, path), 200)["data"]["zip_codes"] == ["02108"]
+
+    assert json_response(get(build_conn(), "/api/mobile-service-offers"), 200)[
+             "service_price_ids"
+           ] == []
+
+    assert {:error, _} = MobileRequests.submit(attrs)
+
+    review = "/api/admin/businesses/#{shop.business_id}/mobile-service-requests"
+    rows = json_response(get(owner, review), 200)["data"]["requests"]
+    assert Enum.any?(rows, &(&1["id"] == pending.id and &1["status"] == "pending"))
+    assert Repo.get!(Appointment, appointment).status == :confirmed
+  end
+
+  defp settings_path(shop),
+    do: "/api/admin/businesses/#{shop.business_id}/mobile-booking-settings"
+
   defp pending_request do
     price = service_price_fixture()
     shop = Organizations.default_shop!()
@@ -255,7 +370,9 @@ defmodule SchedulerApiWeb.MobileRequestControllerTest do
   defp request_path(shop, request),
     do: "/api/admin/businesses/#{shop.business_id}/mobile-service-requests/#{request.id}"
 
-  defp decide(conn, path, body) do
+  defp decide(conn, path, body), do: write(conn, :post, path <> "/decision", body)
+
+  defp write(conn, method, path, body) do
     %{resp_body: _} = me = get(conn, "/api/me")
     %{"csrf_token" => csrf} = json_response(me, 200)
 
@@ -263,7 +380,7 @@ defmodule SchedulerApiWeb.MobileRequestControllerTest do
     |> put_req_header("origin", "http://localhost:5173")
     |> put_req_header("x-csrf-token", csrf)
     |> put_req_header("content-type", "application/json")
-    |> post(path <> "/decision", Jason.encode!(body))
+    |> dispatch(@endpoint, method, path, Jason.encode!(body))
   end
 
   defp submit(path, body) do
