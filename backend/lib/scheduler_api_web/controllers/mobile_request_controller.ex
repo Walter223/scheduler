@@ -2,6 +2,25 @@ defmodule SchedulerApiWeb.MobileRequestController do
   use SchedulerApiWeb, :controller
   alias SchedulerApi.Appointments.MobileRequests
 
+  def settings(conn, _), do: settings_response(conn, &MobileRequests.settings/2)
+
+  def save_settings(conn, _) do
+    settings_response(conn, fn user, business ->
+      MobileRequests.save_settings(user, business, conn.body_params)
+    end)
+  end
+
+  defp settings_response(conn, action) do
+    with {:ok, business} <- parse_id(conn.path_params["business_id"]),
+         {:ok, data} <- action.(conn.assigns.magnum_session.user, business) do
+      json(conn, %{data: data})
+    else
+      {:error, errors} when is_map(errors) -> conn |> put_status(422) |> json(%{errors: errors})
+      {:error, :forbidden} -> conn |> put_status(403) |> json(%{error: "forbidden"})
+      _ -> conn |> put_status(422) |> json(%{error: "invalid_input"})
+    end
+  end
+
   def offers(conn, _) do
     conn
     |> put_resp_header("cache-control", "no-store")

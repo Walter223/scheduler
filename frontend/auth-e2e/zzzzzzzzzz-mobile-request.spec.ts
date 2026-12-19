@@ -9,28 +9,56 @@ import { ContactPage } from '../test-support/page-objects/ContactPage'
 const path = authFixturePath()
 const users = readAuthUsers()
 
-test('guest mobile request reports ZIP errors and persists only the accepted submission', async ({ page, browser }) => {
+test('guest mobile request reports ZIP errors and persists only the accepted submission', async ({ page, browser, request }, info) => {
   try {
     runAuthFixture('qa_prepare_booking')
-    runAuthFixture('book2_enable_mobile')
     const data = JSON.parse(readFileSync(path + '.qa-booking', 'utf8'))
-    await page.goto(`/contact?service=${data.service_id}&size=${data.vehicle_size_id}`)
-    const contact = new ContactPage(page)
-    await contact.mobileService.check()
-    await contact.fillCustomer({
-      'First Name': 'River', 'Last Name': 'Guest', Email: 'river@example.invalid',
-      Phone: '303-555-0100', Make: 'QA', Model: 'Preview',
-    })
-    await contact.field('Street address').fill('42 Fictional Way')
-    await contact.mobileCity.fill('Boston')
-    await contact.mobileRegion.fill('MA')
-    await contact.arrivalInstructions.fill('Use the side gate.')
-
+    const checkout = `/contact?service=${data.service_id}&size=${data.vehicle_size_id}`
     const manager = await browser.newPage()
     try {
       const admin = new AdminPage(manager)
       await admin.login(users.find(user => user.kind === 'golden_owner')!)
-      await expect(manager.getByText('Signed in as E2E', { exact: true })).toBeVisible()
+      async function openSettings() {
+        await admin.business.selectOption(String(data.business_id))
+        await admin.navigation.getByRole('button', { name: 'Business settings' }).click()
+        return manager.getByRole('region', { name: 'Mobile booking settings' })
+      }
+      let settings = await openSettings()
+      await expect(settings.getByText('Off', { exact: true })).toBeVisible()
+      await settings.getByLabel('Enable Come to me').check()
+      await settings.getByRole('checkbox', { name: new RegExp(data.service_name) }).check()
+      await settings.getByLabel('US ZIP codes').fill('02108, 02108')
+      await settings.getByRole('button', { name: 'Save mobile booking settings' }).click()
+      await expect(settings.getByText('Mobile booking settings saved.')).toBeVisible()
+      await manager.reload()
+      settings = await openSettings()
+      await expect(settings.getByText('On', { exact: true })).toBeVisible()
+      await expect(settings.getByLabel('US ZIP codes')).toHaveValue('02108')
+      await expect(settings.getByRole('checkbox', { name: new RegExp(data.service_name) })).toBeChecked()
+      await settings.screenshot({ path: info.outputPath('mobile-booking-settings-on.png') })
+      const offerIds = async () => (await (await request.get('/api/mobile-service-offers')).json()).service_price_ids
+      expect(await offerIds()).toEqual([data.price_id])
+      const guestRequest = {
+        service_price_id: data.price_id, customer_first_name: 'River', customer_last_name: 'Guest',
+        customer_email: 'river@example.invalid', customer_phone: '303-555-0100',
+        vehicle_make: 'QA', vehicle_model: 'Preview', destination_address: {
+          country_code: 'US', address_line1: '42 Fictional Way', city: 'Boston', region: 'MA', postal_code: '02108',
+        },
+      }
+      expect((await request.post('/api/mobile-service-requests', { data: { ...guestRequest, service_price_id: data.price_id + 1 } })).status()).toBe(422)
+
+      await page.goto(checkout)
+      const contact = new ContactPage(page)
+      await contact.mobileService.check()
+      await contact.fillCustomer({
+        'First Name': 'River', 'Last Name': 'Guest', Email: 'river@example.invalid',
+        Phone: '303-555-0100', Make: 'QA', Model: 'Preview',
+      })
+      await contact.field('Street address').fill('42 Fictional Way')
+      await contact.mobileCity.fill('Boston')
+      await contact.mobileRegion.fill('MA')
+      await contact.arrivalInstructions.fill('Use the side gate.')
+
       for (const [zip, message] of [['2108', 'Enter a valid ZIP code.'], ['90210', 'outside the shop’s mobile service area']]) {
         await contact.mobileZip.fill(zip)
         const rejected = page.waitForResponse(r => r.url().endsWith('/api/mobile-service-requests'))
@@ -41,15 +69,28 @@ test('guest mobile request reports ZIP errors and persists only the accepted sub
         expect(await readMobileRequestsForPrice(manager.request, data.business_id, data.price_id)).toEqual([])
       }
 
-      await contact.mobileZip.fill('02108')
+      await contact.mobileZip.fill('02108-1234')
       await contact.sendMobileRequest.click()
       await expect(contact.mobileRequestReceived).toBeVisible()
       await expect(page.getByText(/shop will contact you to confirm/)).toBeVisible()
       expect(await readMobileRequestsForPrice(manager.request, data.business_id, data.price_id)).toMatchObject([{
         customer_email: 'river@example.invalid',
-        destination_address: { country_code: 'US', address_line1: '42 Fictional Way', city: 'Boston', region: 'MA', postal_code: '02108' },
+        destination_address: { country_code: 'US', address_line1: '42 Fictional Way', city: 'Boston', region: 'MA', postal_code: '02108-1234' },
         arrival_instructions: 'Use the side gate.',
       }])
+      await settings.getByLabel('Enable Come to me').uncheck()
+      await settings.getByRole('button', { name: 'Save mobile booking settings' }).click()
+      await expect(settings.getByText('Off', { exact: true })).toBeVisible()
+      await settings.screenshot({ path: info.outputPath('mobile-booking-settings-off.png') })
+      expect(await offerIds()).toEqual([])
+      expect((await request.post('/api/mobile-service-requests', { data: guestRequest })).status()).toBe(422)
+      const reloadedOffers = page.waitForResponse(response => response.url().endsWith('/api/mobile-service-offers'))
+      await page.reload()
+      expect((await (await reloadedOffers).json()).service_price_ids).toEqual([])
+      await expect(contact.mobileService).toHaveCount(0)
+      await admin.openCalendar()
+      await manager.getByRole('button', { name: 'Review mobile requests' }).click()
+      await expect(manager.getByRole('heading', { name: 'River Guest' })).toBeVisible()
       await admin.logout()
       await expect(manager.getByText(/Signed out of Magnum/)).toBeVisible()
     } finally { await manager.close() }
