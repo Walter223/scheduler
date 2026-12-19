@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import AppointmentDestination from '../components/AppointmentDestination'
 import SessionControls from '../components/SessionControls'
 
@@ -17,6 +17,7 @@ export default function AssignedJobPage() {
         <SessionControls onAuthenticationChange={setAuthenticated} />
       </header>
       <section className="admin-content" aria-label="Job details">
+        {valid && authenticated && <Link to={`/admin?area=my-day&business=${business}`}>Back to My Day</Link>}
         {!valid ? <p>This job link is invalid.</p> :
           authenticated ? <AppointmentDestination businessId={business} appointmentId={appointment} /> :
             <p>Sign in to view the service destination.</p>}
