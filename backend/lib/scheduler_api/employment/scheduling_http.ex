@@ -200,7 +200,11 @@ defmodule SchedulerApi.Employment.SchedulingHTTP do
     allowed =
       if a in [:shifts, :employee_shifts, :own_shifts],
         do: ~w(limit cursor from until),
-        else: if(a in reads, do: ~w(limit cursor), else: [])
+        else:
+          if(a == :own_jobs,
+            do: ~w(limit cursor day),
+            else: if(a in reads, do: ~w(limit cursor), else: [])
+          )
 
     if Enum.all?(Map.keys(q), &(&1 in allowed)) do
       Enum.reduce_while(q, {:ok, []}, fn {key, value}, {:ok, opts} ->
@@ -219,6 +223,12 @@ defmodule SchedulerApi.Employment.SchedulingHTTP do
 
           "until" ->
             {:cont, {:ok, [{:until, value} | opts]}}
+
+          "day" when value == "today" ->
+            {:cont, {:ok, [{:today_at, DateTime.utc_now(:second)} | opts]}}
+
+          "day" ->
+            {:halt, {:error, :invalid_input}}
         end
       end)
     else

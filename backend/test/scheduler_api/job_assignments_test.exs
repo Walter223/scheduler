@@ -166,6 +166,25 @@ defmodule SchedulerApi.JobAssignmentsTest do
     assert {:ok, _} = WorkSchedules.cancel_shift(c.credential, %WorkShift{id: exact.id})
   end
 
+  test "My Day applies the shop-local date before pagination and returns an empty day", c do
+    {:ok, job} = assign(c)
+    midnight = DateTime.add(c.booking.starts_at, -9 * 3600)
+    assert DateTime.to_date(midnight) == DateTime.to_date(DateTime.add(midnight, -1))
+
+    assert {:ok, %{assignments: [], has_more: false}} =
+             JobAssignments.list_own_work(c.detailer, c.business,
+               today_at: DateTime.add(midnight, -1)
+             )
+
+    assert {:ok, %{assignments: [today], has_more: false}} =
+             JobAssignments.list_own_work(c.detailer, c.business, today_at: midnight, limit: 1)
+
+    assert today.id == job.id
+    assert today.timezone == c.shop.timezone and today.shop_name == c.shop.name
+    assert today.service_name != "" and today.mobile == false
+    refute Map.has_key?(today, :destination_address)
+  end
+
   test "own work requires exact linked identity, active Employee scope and current assignment",
        c do
     {:ok, j} = assign(c)

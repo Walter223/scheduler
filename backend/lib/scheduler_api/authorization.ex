@@ -604,6 +604,12 @@ defmodule SchedulerApi.Authorization do
 
     for b <- Repo.all(candidates), reduce: [] do
       result ->
+        own_work =
+          Repo.exists?(
+            from scope in subquery(job_scopes_query(user, :jobs_assigned_read)),
+              where: scope.business_id == ^b.id
+          )
+
         capabilities =
           for {area, action} <- areas,
               Repo.exists?(
@@ -611,6 +617,8 @@ defmodule SchedulerApi.Authorization do
                   where: business.id == ^b.id and is_nil(r.shop_id)
               ),
               do: area
+
+        capabilities = if own_work, do: capabilities ++ [:my_day], else: capabilities
 
         shops =
           for shop <-
