@@ -5,7 +5,7 @@ defmodule SchedulerApi.Appointments.MobileRequests do
   import Ecto.Changeset
   alias SchedulerApi.{Address, Appointments, Authorization, Catalog, Organizations, Repo}
   alias SchedulerApi.Appointments.{Appointment, Availability}
-  alias SchedulerApi.Organizations.Shop
+  alias SchedulerApi.Organizations.{Business, Shop}
 
   @contact ~w(customer_first_name customer_last_name customer_email customer_phone vehicle_make vehicle_model)a
   @input @contact ++ [:service_price_id, :destination_address, :arrival_instructions]
@@ -30,13 +30,113 @@ defmodule SchedulerApi.Appointments.MobileRequests do
     timestamps(type: :utc_datetime)
   end
 
-  defp policy(%{status: :active, mobile_request_policy: %{"prices" => prices, "US" => codes}})
-       when is_list(prices) and is_list(codes) and codes != [] do
-    {Enum.filter(prices, &(is_integer(&1) and &1 > 0 and &1 <= 9_223_372_036_854_775_807)),
-     Enum.filter(codes, &(is_binary(&1) and Regex.match?(~r/\A[0-9]{5}\z/, &1)))}
+  defp configured(%{"prices" => prices, "US" => codes}) when is_list(prices) and is_list(codes) do
+    {Enum.filter(prices, &price_id?/1), Enum.filter(codes, &zip?/1)}
+  end
+
+  defp configured(_), do: {[], []}
+  defp price_id?(id), do: is_integer(id) and id > 0 and id <= 9_223_372_036_854_775_807
+  defp zip?(zip), do: is_binary(zip) and Regex.match?(~r/\A[0-9]{5}\z/, zip)
+
+  defp policy(%Shop{status: :active, mobile_request_policy: policy}) when is_map(policy) do
+    if Map.get(policy, "enabled", true) == true, do: configured(policy), else: {[], []}
   end
 
   defp policy(_), do: {[], []}
+
+  defp current_prices(shop) do
+    from p in Catalog.service_price_query(shop),
+      join: business in Business,
+      on: business.id == p.business_id,
+      where: business.status == :active
+  end
+
+  # The business in the URL is a scope check. The checkout shop is resolved on the server.
+  def settings(user, business_id) do
+    with {:ok, shop} <- settings_shop(user, business_id) do
+      {:ok, settings_data(shop)}
+    end
+  end
+
+  def save_settings(user, business_id, attrs) do
+    Repo.transaction(fn ->
+      with {:ok, shop} <- settings_shop(user, business_id),
+           shop = Repo.one!(from s in Shop, where: s.id == ^shop.id, lock: "FOR UPDATE"),
+           true <- shop.status == :active,
+           :ok <- Authorization.authorize(user, :business_manage, %Business{id: business_id}),
+           {:ok, policy} <- validate_settings(shop, attrs) do
+        shop |> change(mobile_request_policy: policy) |> Repo.update!() |> settings_data()
+      else
+        false -> Repo.rollback(:forbidden)
+        {:error, reason} -> Repo.rollback(reason)
+      end
+    end)
+  end
+
+  defp settings_shop(user, business_id) do
+    shop = Organizations.default_shop!()
+
+    with true <- shop.business_id == business_id and shop.status == :active,
+         :ok <- Authorization.authorize(user, :business_manage, %Business{id: business_id}) do
+      {:ok, shop}
+    else
+      _ -> {:error, :forbidden}
+    end
+  end
+
+  defp settings_data(shop) do
+    options =
+      Repo.all(
+        from [p, service, size] in exclude(current_prices(shop), :select),
+          order_by: [service.name, size.sort_order, size.name, p.id],
+          select: %{
+            id: p.id,
+            service: service.name,
+            vehicle: size.name,
+            price_cents: p.price_cents
+          }
+      )
+
+    {prices, codes} = configured(shop.mobile_request_policy)
+    selected = Enum.filter(options, &(&1.id in prices)) |> Enum.map(& &1.id)
+    {offered, _} = policy(shop)
+
+    %{
+      shop_name: shop.name,
+      options: options,
+      enabled: codes != [] and Enum.any?(selected, &(&1 in offered)),
+      price_ids: selected,
+      zip_codes: Enum.uniq(codes)
+    }
+  end
+
+  defp validate_settings(
+         shop,
+         %{"enabled" => enabled, "price_ids" => prices, "zip_codes" => codes} = attrs
+       )
+       when map_size(attrs) == 3 and is_boolean(enabled) and is_list(prices) and is_list(codes) do
+    prices = Enum.uniq(prices)
+    codes = Enum.uniq(codes)
+
+    cond do
+      (enabled and prices == []) or not Enum.all?(prices, &price_id?/1) ->
+        {:error,
+         %{price_ids: "Choose at least one eligible service and vehicle combination to enable."}}
+
+      (enabled and codes == []) or not Enum.all?(codes, &zip?/1) ->
+        {:error, %{zip_codes: "Enter five-digit US ZIP codes, such as 02108."}}
+
+      Repo.aggregate(from(p in subquery(current_prices(shop)), where: p.id in ^prices), :count) !=
+          length(prices) ->
+        {:error, %{price_ids: "Choose only current combinations for this shop."}}
+
+      true ->
+        {:ok, %{"enabled" => enabled, "prices" => prices, "US" => codes}}
+    end
+  end
+
+  defp validate_settings(_, _),
+    do: {:error, %{settings: "Submit an on/off choice, price IDs and ZIP codes."}}
 
   def offers do
     shop = Organizations.default_shop!()
@@ -46,7 +146,7 @@ defmodule SchedulerApi.Appointments.MobileRequests do
       []
     else
       Repo.all(
-        from p in subquery(Catalog.service_price_query(shop)),
+        from p in subquery(current_prices(shop)),
           where: p.id in ^prices,
           select: p.id
       )
@@ -54,8 +154,19 @@ defmodule SchedulerApi.Appointments.MobileRequests do
   end
 
   def submit(attrs) do
-    shop = Organizations.default_shop!()
+    public_shop = Organizations.default_shop!()
 
+    Repo.transaction(fn ->
+      shop = Repo.one!(from s in Shop, where: s.id == ^public_shop.id, lock: "FOR SHARE")
+
+      case submit_for_shop(shop, attrs) do
+        {:ok, request} -> request
+        {:error, changeset} -> Repo.rollback(changeset)
+      end
+    end)
+  end
+
+  defp submit_for_shop(shop, attrs) do
     changes =
       %__MODULE__{business_id: shop.business_id, shop_id: shop.id}
       |> cast(attrs, @input)
@@ -76,7 +187,7 @@ defmodule SchedulerApi.Appointments.MobileRequests do
         price = get_field(changes, :service_price_id)
 
         if price in prices and
-             Repo.exists?(from p in Catalog.service_price_query(shop), where: p.id == ^price) do
+             Repo.exists?(from p in current_prices(shop), where: p.id == ^price) do
           Repo.insert(changes, log: false)
         else
           {:error, add_error(changes, :service_price_id, "is unavailable for mobile requests")}

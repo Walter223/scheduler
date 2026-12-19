@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import SetupWorkspace from '../components/SetupWorkspace'
 import AppointmentCalendar from '../components/AppointmentCalendar'
+import MobileBookingSettings from '../components/MobileBookingSettings'
 import EmployeeDirectory from '../components/EmployeeDirectory'
 import OperationalDashboard from '../components/OperationalDashboard'
 import StaffSchedules from '../components/StaffSchedules'
@@ -144,7 +145,7 @@ export default function AdminPage({ setupBusinessId, initialBusinessId = 0 }: { 
               {business.all_shops.length > 0 && <option value={0}>All Shops</option>}
               {business.shops.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select></>}
-            <nav aria-label="Admin areas">{areas.filter(([key]) => (available.includes(key) || (key === 'employees' && available.includes('roster')))).map(([key, name]) => <button key={key} aria-current={area === key ? 'page' : undefined} onClick={() => { if (key !== area && !window.dispatchEvent(new Event('magnum:leave-week', { cancelable: true }))) return; setArea(key); setOpen(false) }} aria-description={['compensation', 'access', 'settings'].includes(key) ? 'Planned section' : undefined}><span>{name}</span>{['compensation', 'access', 'settings'].includes(key) && <span className="admin-planned" aria-hidden="true">Planned</span>}</button>)}</nav>
+            <nav aria-label="Admin areas">{areas.filter(([key]) => (available.includes(key) || (key === 'employees' && available.includes('roster')))).map(([key, name]) => <button key={key} aria-current={area === key ? 'page' : undefined} onClick={() => { if (key !== area && !window.dispatchEvent(new Event('magnum:leave-week', { cancelable: true }))) return; setArea(key); setOpen(false) }} aria-description={['compensation', 'access'].includes(key) ? 'Planned section' : undefined}><span>{name}</span>{['compensation', 'access'].includes(key) && <span className="admin-planned" aria-hidden="true">Planned</span>}</button>)}</nav>
           </aside>
           <section id="admin-workspace" tabIndex={-1} className="admin-content" aria-label="Workspace">
             {state && <p role="status">{state}</p>}
@@ -155,7 +156,7 @@ export default function AdminPage({ setupBusinessId, initialBusinessId = 0 }: { 
                   <><StaffSchedules key={workspaceKey} businessId={business.id} shop={{ ...shop, timezone: shop.timezone }} selectedDate={scheduleDate} onDate={setScheduleDate} />
                     {available.includes('appointments') && <button className="secondary-button" onClick={() => { if (window.dispatchEvent(new Event('magnum:leave-week', { cancelable: true }))) setArea('appointments') }}>Return to calendar</button>}</>
                   : <p>Select a specific shop to manage its shifts.</p>
-              ) : area === 'employees' ? <EmployeeDirectory key={workspaceKey} businessId={business.id} shopId={shopId} hr={business.capabilities.includes('employees')} canManage={business.capabilities.includes('hr_manage')} shops={business.hr_shops ?? []} /> : <p>This area is planned. Management screens are not available yet.</p>}</>}
+              ) : area === 'employees' ? <EmployeeDirectory key={workspaceKey} businessId={business.id} shopId={shopId} hr={business.capabilities.includes('employees')} canManage={business.capabilities.includes('hr_manage')} shops={business.hr_shops ?? []} /> : area === 'settings' ? <MobileBookingSettings key={business.id} businessId={business.id} /> : <p>This area is planned. Management screens are not available yet.</p>}</>}
           </section>
         </div>
       </>}

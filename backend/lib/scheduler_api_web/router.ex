@@ -46,6 +46,9 @@ defmodule SchedulerApiWeb.Router do
     get "/businesses/:business_id/mobile-service-requests", MobileRequestController, :index,
       log: false
 
+    get "/businesses/:business_id/mobile-booking-settings", MobileRequestController, :settings,
+      log: false
+
     get "/businesses/:business_id/mobile-service-requests/:request_id/availability",
         MobileRequestController,
         :availability, log: false
@@ -87,6 +90,8 @@ defmodule SchedulerApiWeb.Router do
 
     post "/mobile-service-requests/:request_id/decision", MobileRequestController, :decide,
       log: false
+
+    put "/mobile-booking-settings", MobileRequestController, :save_settings, log: false
 
     post "/onboarding/address-lookup", PlacesController, :lookup, log: false
     post "/onboarding", BusinessOnboardingController, :create, log: false

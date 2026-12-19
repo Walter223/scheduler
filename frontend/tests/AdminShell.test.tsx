@@ -154,7 +154,7 @@ test('compact shell keeps semantic account controls, workspace skip link and pla
   mount(contexts)
   await screen.findByRole('button', { name: 'Business settings' })
   expect(screen.getByRole('link', { name: 'Skip to workspace' }).getAttribute('href')).toBe('#admin-workspace')
-  expect(screen.getByRole('button', { name: 'Business settings' }).getAttribute('aria-description')).toBe('Planned section')
+  expect(screen.getByRole('button', { name: 'Business settings' }).hasAttribute('aria-description')).toBe(false)
   expect(screen.getByRole('button', { name: 'Employees and HR' }).getAttribute('aria-description')).toBeNull()
   expect(screen.getByRole('button', { name: 'Sign out' }).classList.contains('confirmation-button')).toBe(false)
   expect(screen.getByLabelText('Business').getAttribute('title')).toBe('Business 1')

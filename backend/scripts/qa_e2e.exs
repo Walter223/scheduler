@@ -279,7 +279,7 @@ defmodule SchedulerApi.QAE2E do
 
       Repo.transaction(fn ->
         Repo.delete_all(from r in SchedulerApi.Appointments.MobileRequests, where: r.service_price_id == ^price.id)
-        if shop.mobile_request_policy == %{"prices" => [price.id], "US" => ["02108"]} do
+        if Map.drop(shop.mobile_request_policy || %{}, ["enabled"]) == %{"prices" => [price.id], "US" => ["02108"]} do
           Repo.update!(Ecto.Changeset.change(shop, mobile_request_policy: nil))
         end
         Repo.delete_all(from a in Appointment, where: a.service_price_id == ^price.id)
