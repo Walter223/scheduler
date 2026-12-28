@@ -163,11 +163,18 @@ defmodule SchedulerApi.QAE2E do
     business = Repo.get_by!(Business, slug: f["run_id"] <> "-a")
     shop = Repo.get_by!(SchedulerApi.Organizations.Shop, business_id: business.id, slug: "shop-1")
     price = Repo.one!(from p in ServicePrice, where: p.shop_id == ^shop.id, limit: 1)
-    date = booking_fixture_date(DateTime.utc_now() |> SchedulerApi.Appointments.Availability.local_datetime() |> NaiveDateTime.to_date())
+    date = DateTime.utc_now() |> SchedulerApi.Appointments.Availability.local_datetime() |> NaiveDateTime.to_date()
     attrs = SchedulerApi.AppointmentsFixtures.booking_attrs(price, date)
     address = %{"country_code" => "US", "address_line1" => "42 Fictional Way", "city" => "Boston", "region" => "MA", "postal_code" => "02108"}
-    {:ok, booking} = SchedulerApi.Appointments.create_mobile_appointment(shop, attrs, address, "Use the side gate.")
-    booking = Repo.update!(Ecto.Changeset.change(booking, status: :confirmed))
+    unassigned = Repo.one!(from a in Appointment,
+      where: a.shop_id == ^shop.id and a.starts_at == ^attrs.starts_at)
+    # This disposable shop needs work dated today even after public booking hours.
+    booking = Repo.insert!(struct!(Appointment, Map.merge(attrs, %{
+      starts_at: DateTime.add(attrs.starts_at, 6 * 3600),
+      business_id: business.id, shop_id: shop.id, price_cents: price.price_cents,
+      duration_minutes: price.duration_minutes, status: :confirmed,
+      destination_address: address, arrival_instructions: "Use the side gate."
+    })), log: false)
     member = Repo.insert!(%BusinessMembership{user_id: detailer.id, business_id: business.id})
     Repo.insert!(%RoleAssignment{membership_id: member.id, business_id: business.id, shop_id: shop.id, role: :employee})
     employment = SchedulerApi.EmploymentFixtures.employment_fixture(%{}, business: business, user: detailer)
@@ -178,7 +185,9 @@ defmodule SchedulerApi.QAE2E do
     })
     {:ok, _} = SchedulerApi.Appointments.JobAssignments.add_member(credential, booking, assignment)
     {:ok, _} = SchedulerApi.Accounts.revoke_session(session, :logout)
-    File.write!(path() <> ".work", Jason.encode!(%{business_id: business.id, appointment_id: booking.id}))
+    File.write!(path() <> ".work", Jason.encode!(%{
+      business_id: business.id, appointment_id: booking.id, unassigned_id: unassigned.id
+    }))
   end
 
   def prepare_shift(f, weekly? \\ false) do

@@ -156,14 +156,23 @@ test('Owner confirms a guest mobile request and opens its saved calendar appoint
   } finally { runAuthFixture('qa_cleanup_booking') }
 })
 
-test('assigned Detailer opens a confirmed mobile job directly', async ({ page }) => {
+test('Detailer finds today’s assigned mobile job and unassigned work stays private', async ({ page }, info) => {
   runAuthFixture('book2_prepare_mobile_job')
   const data = JSON.parse(readFileSync(path + '.qa-booking.work', 'utf8'))
   const admin = new AdminPage(page)
   await admin.login(users.find(user => user.kind === 'active')!)
   await expect(page.getByText('Signed in as E2E', { exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'My Day' })).toBeVisible()
+  const jobs = page.getByRole('list', { name: 'Today’s jobs' })
+  const job = jobs.getByRole('link', { name: /Acceptance service.*Mobile/ })
+  await expect(job).toHaveAttribute('href', `/work/${data.business_id}/${data.appointment_id}`)
+  await expect(jobs.getByRole('link')).toHaveCount(1)
+  await page.screenshot({ path: info.outputPath('my-day-desktop.png') })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(jobs).toBeVisible()
+  await page.screenshot({ path: info.outputPath('my-day-mobile.png') })
   const destination = page.waitForResponse(r => r.url().endsWith(`/appointments/${data.appointment_id}/destination`))
-  await openAssignedJob(page, data.business_id, data.appointment_id)
+  await job.click()
   const response = await destination
   expect(response.status()).toBe(200)
   expect(await response.json()).toMatchObject({ data: {
@@ -172,6 +181,10 @@ test('assigned Detailer opens a confirmed mobile job directly', async ({ page })
   } })
   await expect(page.getByText('42 Fictional Way, Boston, MA, 02108, United States', { exact: true })).toBeVisible()
   await expect(page.getByText('Use the side gate.', { exact: true })).toBeVisible()
+  const denied = page.waitForResponse(r => r.url().endsWith(`/appointments/${data.unassigned_id}/destination`))
+  await openAssignedJob(page, data.business_id, data.unassigned_id)
+  expect((await denied).status()).toBe(403)
+  await expect(page.getByText('Destination access is unavailable.')).toBeVisible()
   await admin.logout()
   await expect(page.getByText(/Signed out of Magnum/)).toBeVisible()
 })

@@ -7,6 +7,7 @@ defmodule SchedulerApi.Appointments.JobAssignments do
   alias SchedulerApi.Organizations.{Business, Shop, BusinessMembership, RoleAssignment}
   alias SchedulerApi.Employment.{EmploymentRecord, ShopAssignment, WorkShift}
   alias SchedulerApi.Appointments.{Appointment, JobAssignment, JobAssignmentAuditEvent}
+  alias SchedulerApi.Catalog.ServicePrice
 
   @fields [
     :id,
@@ -64,8 +65,17 @@ defmodule SchedulerApi.Appointments.JobAssignments do
 
   def list_own_work(user, business, opts \\ [])
 
-  def list_own_work(%User{} = user, %Business{id: id}, opts) when is_integer(id),
-    do: list(user, :jobs_assigned_read, :business_id, id, opts)
+  def list_own_work(%User{} = user, %Business{id: id}, opts) when is_integer(id) do
+    if Keyword.keyword?(opts) do
+      {today_at, opts} = Keyword.pop(opts, :today_at)
+
+      if is_nil(today_at) or match?(%DateTime{utc_offset: 0, std_offset: 0}, today_at),
+        do: list(user, :jobs_assigned_read, :business_id, id, opts, today_at),
+        else: {:error, :invalid_options}
+    else
+      {:error, :invalid_options}
+    end
+  end
 
   def list_own_work(_, _, _), do: {:error, :forbidden}
 
@@ -447,7 +457,7 @@ defmodule SchedulerApi.Appointments.JobAssignments do
 
   defp clock(_), do: {:error, :invalid_options}
 
-  defp list(user, action, field, id, opts) do
+  defp list(user, action, field, id, opts, today_at \\ nil) do
     scopes =
       if field == :appointment_id do
         from p in subquery(Authorization.job_scopes_query(user, action)),
@@ -484,13 +494,18 @@ defmodule SchedulerApi.Appointments.JobAssignments do
       query = from j in query, select: map(j, ^@fields)
 
       query =
-        if field == :appointment_id do
-          from j in query,
-            join: e in EmploymentRecord,
-            on: e.id == j.employment_id and e.business_id == j.business_id,
-            select_merge: %{first_name: e.first_name, last_name: e.last_name}
-        else
-          query
+        cond do
+          today_at ->
+            today_jobs(query, today_at)
+
+          field == :appointment_id ->
+            from j in query,
+              join: e in EmploymentRecord,
+              on: e.id == j.employment_id and e.business_id == j.business_id,
+              select_merge: %{first_name: e.first_name, last_name: e.last_name}
+
+          true ->
+            query
         end
 
       rows = Repo.all(query)
@@ -511,6 +526,32 @@ defmodule SchedulerApi.Appointments.JobAssignments do
       false -> {:error, :forbidden}
       error -> error
     end
+  end
+
+  defp today_jobs(query, now) do
+    from j in query,
+      join: a in Appointment,
+      on: a.id == j.appointment_id and a.business_id == j.business_id and a.shop_id == j.shop_id,
+      join: shop in Shop,
+      on: shop.id == a.shop_id and shop.business_id == a.business_id,
+      join: price in ServicePrice,
+      on: price.id == a.service_price_id,
+      join: service in assoc(price, :service),
+      where:
+        fragment(
+          "(? AT TIME ZONE 'UTC' AT TIME ZONE ?)::date = (?::timestamp AT TIME ZONE 'UTC' AT TIME ZONE ?)::date",
+          a.starts_at,
+          shop.timezone,
+          type(^now, :utc_datetime),
+          shop.timezone
+        ),
+      select_merge: %{
+        starts_at: a.starts_at,
+        service_name: service.name,
+        shop_name: shop.name,
+        timezone: shop.timezone,
+        mobile: not is_nil(a.destination_address)
+      }
   end
 
   defp list_options(opts) when is_list(opts) do

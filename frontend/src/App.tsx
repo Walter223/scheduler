@@ -27,7 +27,7 @@ function AdminRoute() {
   const [params] = useSearchParams()
   const value = params.get('business')
   const id = value && /^[1-9][0-9]*$/.test(value) && Number.isSafeInteger(Number(value)) ? Number(value) : 0
-  return <AdminPage initialBusinessId={id} />
+  return <AdminPage initialBusinessId={id} openMyDay={params.get('area') === 'my-day'} />
 }
 const App = () => {
   const location = useLocation()
